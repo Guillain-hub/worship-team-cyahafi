@@ -293,72 +293,73 @@ export default function AttendancePage() {
 
       {/* MEMBER TABLE */}
       <Card className="border shadow-md overflow-hidden bg-transparent">
-        <Table>
-          <TableHeader className="bg-transparent">
-            <TableRow>
-              <TableHead className="text-foreground">Member Info</TableHead>
-              <TableHead className="text-foreground">Role</TableHead>
-              <TableHead className="text-center text-foreground">Status Selection</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {members
-              .filter((m) => {
-                if (filterStatus === 'All') return true
-                return attendance[m.id] === filterStatus
-              })
-              .map((m) => (
-                <TableRow key={m.id} className="hover:bg-transparent transition-colors">
-                  <TableCell>
-                    <div className="font-bold text-foreground">{m.fullName}</div>
-                    <div className="text-xs text-muted-foreground">{m.phone || "No phone"}</div>
-                  </TableCell>
-                  <TableCell>
-                    {/* 🔹 FIX: Safely rendering Role string instead of Object */}
-                    <Badge variant="outline" className="font-normal">
-                      {typeof m.role === 'object' ? m.role?.name : (m.role || 'Member')}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center justify-center gap-1.5">
-                      <Button
-                        size="sm"
-                        disabled={!isEditing}
-                        variant={attendance[m.id] === "Present" ? "default" : "outline"}
-                        className={attendance[m.id] === "Present" ? "bg-emerald-600 hover:bg-emerald-700" : "text-emerald-600 border-emerald-600/20"}
-                        onClick={() => setStatus(m.id, "Present")}
-                      >
-                        <Check className="h-4 w-4 sm:mr-1" />
-                        <span className="hidden sm:inline">Present</span>
-                      </Button>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader className="bg-transparent">
+              <TableRow>
+                <TableHead className="text-foreground">Member Info</TableHead>
+                <TableHead className="text-center text-foreground">Status Selection</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {members
+                .filter((m) => {
+                  if (filterStatus === 'All') return true
+                  return attendance[m.id] === filterStatus
+                })
+                .map((m) => (
+                  <TableRow key={m.id} className="hover:bg-transparent transition-colors">
+                    <TableCell>
+                      <div className="font-bold text-foreground">{m.fullName}</div>
+                      <div className="text-xs text-muted-foreground">{m.phone || "No phone"}</div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <Button
+                          size="sm"
+                          disabled={!isEditing}
+                          variant={attendance[m.id] === "Present" ? "default" : "outline"}
+                          className={attendance[m.id] === "Present" ? "bg-emerald-600 hover:bg-emerald-700" : "text-emerald-600 border-emerald-600/20"}
+                          onClick={() => setStatus(m.id, "Present")}
+                          aria-label="Mark present"
+                          title="Present"
+                        >
+                          <Check className="h-4 w-4 mr-0 md:mr-2" />
+                          <span className="hidden md:inline">Present</span>
+                        </Button>
 
-                      <Button
-                        size="sm"
-                        disabled={!isEditing}
-                        variant={attendance[m.id] === "Excused" ? "default" : "outline"}
-                        className={attendance[m.id] === "Excused" ? "bg-orange-500 hover:bg-orange-600" : "text-orange-500 border-orange-500/20"}
-                        onClick={() => setStatus(m.id, "Excused")}
-                      >
-                        <Clock className="h-4 w-4 sm:mr-1" />
-                        <span className="hidden sm:inline">Excused</span>
-                      </Button>
+                        <Button
+                          size="sm"
+                          disabled={!isEditing}
+                          variant={attendance[m.id] === "Excused" ? "default" : "outline"}
+                          className={attendance[m.id] === "Excused" ? "bg-orange-500 hover:bg-orange-600" : "text-orange-500 border-orange-500/20"}
+                          onClick={() => setStatus(m.id, "Excused")}
+                          aria-label="Mark excused"
+                          title="Excused"
+                        >
+                          <Clock className="h-4 w-4 mr-0 md:mr-2" />
+                          <span className="hidden md:inline">Excused</span>
+                        </Button>
 
-                      <Button
-                        size="sm"
-                        disabled={!isEditing}
-                        variant={attendance[m.id] === "Absent" ? "default" : "outline"}
-                        className={attendance[m.id] === "Absent" ? "bg-destructive hover:bg-destructive/90" : "text-destructive border-destructive/20"}
-                        onClick={() => setStatus(m.id, "Absent")}
-                      >
-                        <X className="h-4 w-4 sm:mr-1" />
-                        <span className="hidden sm:inline">Absent</span>
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-          </TableBody>
-        </Table>
+                        <Button
+                          size="sm"
+                          disabled={!isEditing}
+                          variant={attendance[m.id] === "Absent" ? "default" : "outline"}
+                          className={attendance[m.id] === "Absent" ? "bg-destructive hover:bg-destructive/90" : "text-destructive border-destructive/20"}
+                          onClick={() => setStatus(m.id, "Absent")}
+                          aria-label="Mark missed"
+                          title="Missed"
+                        >
+                          <X className="h-4 w-4 mr-0 md:mr-2" />
+                          <span className="hidden md:inline">Missed</span>
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+            </TableBody>
+          </Table>
+        </div>
       </Card>
       
       {!isEditing && hasSavedAttendance && (

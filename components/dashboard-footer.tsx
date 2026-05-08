@@ -18,7 +18,7 @@ export default function DashboardFooter() {
 
   return (
     <footer className="fixed bottom-0 inset-x-0 z-40 border-t border-white/10 bg-slate-950/95 backdrop-blur-xl shadow-inner">
-      <nav className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3">
+      <nav className="mx-auto flex max-w-7xl items-center justify-center gap-1 overflow-x-auto px-2 py-2 sm:gap-2 sm:px-4 sm:py-3">
         {visibleItems.map((item) => {
           const isActive = pathname === item.url
           return (
@@ -27,14 +27,14 @@ export default function DashboardFooter() {
               href={item.url}
               aria-label={item.title}
               className={cn(
-                'inline-flex min-w-[4.5rem] flex-col items-center justify-center gap-1 rounded-3xl border px-3 py-2 text-xs font-semibold transition-all duration-200',
+                'inline-flex min-w-[3rem] max-w-[8rem] items-center justify-center gap-2 rounded-full px-2 py-2 text-[10px] font-semibold transition-all duration-200',
                 isActive
-                  ? 'border-primary bg-primary/10 text-primary shadow-sm shadow-primary/10'
-                  : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/20 hover:bg-white/10 hover:text-white',
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-slate-300 hover:text-white',
               )}
             >
               <item.icon className="h-5 w-5" aria-hidden="true" />
-              <span className="whitespace-nowrap">{item.title}</span>
+              <span className="hidden md:inline whitespace-nowrap">{item.title}</span>
             </Link>
           )
         })}
