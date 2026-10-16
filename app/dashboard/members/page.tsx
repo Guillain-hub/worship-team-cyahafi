@@ -1,16 +1,15 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { type FormEvent, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
-import { Plus, Search, Pencil, Trash2, Loader2, Phone, Fingerprint, ShieldCheck, Cake, UserPlus, UserMinus } from "lucide-react"
+import { Cake, CalendarDays, ChevronRight, Fingerprint, Loader2, Mail, MoreHorizontal, Pencil, Phone, Plus, Save, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, Wallet, X } from "lucide-react"
 import { useAuth } from '@/components/auth-provider'
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -18,6 +17,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
 const localDateString = (d?: any) => {
   if (!d) return ''
@@ -28,11 +33,13 @@ const localDateString = (d?: any) => {
 export default function MembersPage() {
   const { user } = useAuth()
   const [members, setMembers] = useState<any[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingMember, setEditingMember] = useState<any>(null)
   const [searchQuery, setSearchQuery] = useState("")
+  const [memberTypeFilter, setMemberTypeFilter] = useState("ALL")
   const [selectedMember, setSelectedMember] = useState<any>(null)
+  const [memberPendingDelete, setMemberPendingDelete] = useState<any>(null)
   const [memberDetails, setMemberDetails] = useState<any>(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
 
@@ -89,11 +96,13 @@ export default function MembersPage() {
 
   const handleMemberClick = (member: any) => {
     setSelectedMember(member)
+    setMemberDetails(null)
     loadMemberDetails(member.id)
   }
 
   const openEditDialog = (member: any) => {
     setEditingMember(member)
+    setSelectedMember(null)
     setFormData({
       fullName: member.fullName || '',
       email: member.email || '',
@@ -134,12 +143,12 @@ export default function MembersPage() {
 
   // 🔹 UPDATED DELETE: Now performs Soft Delete (Deactivation)
   async function handleDelete(id: string) {
-    if (!confirm("Deactivate this member? Their history will be saved but they will be removed from the active list.")) return
     setProcessing(prev => ({ ...prev, [id]: true }))
     try {
       const res = await fetch(`/api/members/${id}`, { method: 'DELETE', credentials: 'include' })
       if (res.ok) {
-        loadMembers()
+        setSelectedMember((current: any) => current?.id === id ? null : current)
+        await loadMembers()
       } else {
         const err = await res.json().catch(() => null)
         alert(err?.error || "Could not deactivate member")
@@ -151,7 +160,8 @@ export default function MembersPage() {
     }
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     const method = editingMember ? 'PUT' : 'POST'
     const url = editingMember ? `/api/members/${editingMember.id}` : '/api/members'
     setIsSaving(true)
@@ -172,270 +182,663 @@ export default function MembersPage() {
     } catch (e) { alert('Network error') } finally { setIsSaving(false) }
   }
 
-  const filteredMembers = members.filter(m => 
-    m.fullName.toLowerCase().includes(searchQuery.toLowerCase())
+  const isAdmin =
+    (typeof user?.role === "object" ? user.role?.name : user?.role) === "Admin"
+  const filteredMembers = members
+    .filter((member) => {
+      const name = String(member.fullName || "").toLowerCase()
+      const phone = String(member.phone || "").toLowerCase()
+      const matchesSearch =
+        name.includes(searchQuery.trim().toLowerCase()) ||
+        phone.includes(searchQuery.trim().toLowerCase())
+      return (
+        matchesSearch &&
+        (memberTypeFilter === "ALL" || member.memberType === memberTypeFilter)
+      )
+    })
+    .sort((first, second) =>
+      String(first.fullName || "").localeCompare(String(second.fullName || "")),
+    )
+  const groupedMembers = filteredMembers.reduce<Record<string, any[]>>(
+    (groups, member) => {
+      const firstLetter =
+        String(member.fullName || "?").trim().charAt(0).toLocaleUpperCase() || "#"
+      groups[firstLetter] = [...(groups[firstLetter] || []), member]
+      return groups
+    },
+    {},
   )
+  const memberFilters = [
+    { value: "ALL", label: "All" },
+    { value: "EMPLOYED", label: "Employed" },
+    { value: "SELF_EMPLOYED", label: "Self-employed" },
+    { value: "STUDENT", label: "Student" },
+  ]
+  const memberTypeLabel = (type?: string) =>
+    type === "EMPLOYED"
+      ? "Employed"
+      : type === "SELF_EMPLOYED"
+        ? "Self-employed"
+        : "Student"
+  const memberTypeClasses = (type?: string) =>
+    type === "EMPLOYED"
+      ? "bg-[#EEE8FA] text-[#5B3C99]"
+      : type === "SELF_EMPLOYED"
+        ? "bg-[#FCEBDD] text-[#8A461B]"
+        : "bg-[#E5EFFA] text-[#315E91]"
+  const memberInitials = (name?: string) =>
+    name
+      ?.trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part: string) => part[0]?.toLocaleUpperCase())
+      .join("") || "?"
+  const roleNameFor = (member: any) =>
+    typeof member?.role === "object"
+      ? member.role?.name || "Member"
+      : member?.role || "Member"
+  const openAddDialog = () => {
+    setEditingMember(null)
+    setFormData({
+      fullName: "",
+      email: "",
+      phone: "",
+      idNumber: "",
+      birthDate: "",
+      memberType: "STUDENT",
+      roleName: "Member",
+    })
+    setIsDialogOpen(true)
+  }
 
   return (
-    <div className="p-2 sm:p-4 space-y-4 sm:space-y-6 max-w-7xl mx-auto pb-20">
-      <div className="flex flex-col gap-3 sm:gap-4">
-        <div>
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Choir Members</h2>
-            <Badge className="text-xs sm:text-sm font-medium px-2 py-0.5 rounded-full border-none bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary">{members.length} active</Badge>
+    <div className="mx-auto min-h-[calc(100vh-7rem)] max-w-[480px] px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] text-[#102F25]">
+      <header className="relative isolate -mx-4 mb-5 overflow-hidden rounded-b-[30px] bg-gradient-to-br from-[#064B35] via-[#08734B] to-[#0A4E38] px-5 pb-6 pt-[calc(1.5rem+env(safe-area-inset-top))] text-white shadow-[0_12px_28px_rgba(5,84,59,.16)]">
+        <img
+          src="/uploads/pinter.jpg"
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 -z-20 h-full w-full object-cover object-center"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 bg-gradient-to-r from-[#042B20]/85 via-[#064B35]/60 to-[#064B35]/25"
+        />
+        <div className="relative z-10 flex items-center gap-3.5">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-[19px] border border-white/50 bg-white/[0.09] text-white">
+            <Users aria-hidden="true" className="h-8 w-8" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[26px] font-extrabold leading-tight tracking-tight">
+              Members
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-white/75">
+              Our community, stronger together
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground mt-1">Manage roles, payment categories, and personal info.</p>
+          <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.13] px-3 py-2 text-xs font-extrabold text-white">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#83E7A7] shadow-[0_0_0_4px_rgba(131,231,167,.12)]" />
+            {members.length} active
+          </span>
         </div>
-        {user?.role === 'Admin' && (
-          <Button onClick={() => { setEditingMember(null); setFormData({fullName: '', email: '', phone: '', idNumber: '', birthDate: '', memberType: 'STUDENT', roleName: 'Member'}); setIsDialogOpen(true); }} className="bg-primary w-full sm:w-auto">
-            <Plus className="mr-2 h-4 w-4" /> Add Member
-          </Button>
+      </header>
+
+      <div className="sticky top-0 z-20 -mx-4 flex flex-col gap-3 bg-gradient-to-b from-[#E6F2E9] via-[#E6F2E9] to-[#E6F2E9]/95 px-4 pb-3 pt-1">
+        <label className="flex min-h-[50px] items-center gap-2.5 rounded-full bg-white px-4 text-[#5F6F66] shadow-[0_2px_10px_rgba(15,42,30,.05)] focus-within:outline focus-within:outline-2 focus-within:outline-[#1F7A52]">
+          <Search aria-hidden="true" className="h-5 w-5 shrink-0" />
+          <Input
+            type="search"
+            placeholder="Search by name or phone"
+            aria-label="Search members by name or phone"
+            autoComplete="off"
+            className="!h-11 !min-w-0 !border-0 !bg-transparent px-0 text-base text-[#0F2A1E] shadow-none placeholder:text-[#87938B] focus-visible:!ring-0 dark:!bg-transparent"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+          />
+        </label>
+        <div
+          role="group"
+          aria-label="Filter members by category"
+          className="-mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {memberFilters.map((filter) => {
+            const isSelected = memberTypeFilter === filter.value
+            return (
+              <button
+                key={filter.value}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => setMemberTypeFilter(filter.value)}
+                className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F7A52] ${
+                  isSelected
+                    ? "bg-[#17694A] text-white shadow-sm"
+                    : "bg-white text-[#254536] hover:bg-[#F4F8F5]"
+                }`}
+              >
+                {filter.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="mt-1 space-y-3">
+        {loading ? (
+          <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-[20px] bg-white text-sm text-[#5F6F66] shadow-sm">
+            <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-[#1F7A52]" />
+            Loading members…
+          </div>
+        ) : filteredMembers.length === 0 ? (
+          <div className="rounded-[20px] border border-dashed border-[#C8D9CD] bg-white/80 px-5 py-10 text-center">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#EAF4EC] text-[#41815F]">
+              <Users aria-hidden="true" className="h-6 w-6" />
+            </span>
+            <p className="mt-3 text-sm font-bold text-[#254536]">
+              {members.length === 0 ? "No members yet" : "No members found"}
+            </p>
+            <p className="mt-1 text-xs text-[#718077]">
+              {members.length === 0
+                ? "New members will appear here once they are added."
+                : "Try a different name, phone number, or category."}
+            </p>
+          </div>
+        ) : (
+          Object.entries(groupedMembers).map(([letter, group]) => (
+            <section key={letter} aria-label={`Members starting with ${letter}`}>
+              <h2 className="mb-1.5 ml-1 mt-3 text-[13px] font-extrabold text-[#1F7A52]">
+                {letter}
+              </h2>
+              <ul className="m-0 list-none rounded-[20px] bg-white px-3.5 shadow-[0_2px_10px_rgba(15,42,30,.045)]">
+                {group.map((member, index) => {
+                  const roleName =
+                    typeof member.role === "object"
+                      ? member.role?.name || "Member"
+                      : member.role || "Member"
+                  const isProtectedAdmin = roleName === "Admin"
+                  const isLast = index === group.length - 1
+                  return (
+                    <li
+                      key={member.id}
+                      className={`flex min-h-[76px] items-center gap-2.5 py-2 ${
+                        isLast ? "" : "border-b border-[#E8EEE9]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleMemberClick(member)}
+                        aria-label={`View details for ${member.fullName}`}
+                        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F7A52]"
+                      >
+                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#17694A] text-sm font-extrabold text-white">
+                          {memberInitials(member.fullName)}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[15px] font-bold text-[#0F2A1E]">
+                            {member.fullName || "Unnamed member"}
+                          </span>
+                          <span className="mt-1 flex min-w-0 items-center gap-1.5">
+                            <span
+                              className={`max-w-[118px] truncate rounded-lg px-2 py-0.5 text-[10px] font-bold ${memberTypeClasses(member.memberType)}`}
+                            >
+                              {memberTypeLabel(member.memberType)}
+                            </span>
+                            <span className="truncate text-xs text-[#5F6F66]">
+                              {member.phone || "No phone yet"}
+                            </span>
+                          </span>
+                        </span>
+                      </button>
+
+                      {member.phone ? (
+                        <a
+                          href={`tel:${member.phone}`}
+                          aria-label={`Call ${member.fullName}`}
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#E1F0E6] text-[#1F7A52] transition-colors hover:bg-[#D2E9D9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F7A52]"
+                        >
+                          <Phone aria-hidden="true" className="h-5 w-5" />
+                        </a>
+                      ) : (
+                        <span className="h-11 w-11 shrink-0" aria-hidden="true" />
+                      )}
+
+                      {isAdmin ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`More actions for ${member.fullName}`}
+                              className="h-10 w-9 shrink-0 rounded-full text-[#718077] hover:bg-[#F0F7F1] hover:text-[#17694A]"
+                            >
+                              <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="end"
+                            className="w-52 rounded-xl border-[#E3EBE5] bg-white p-1.5 text-[#173B2B] shadow-lg"
+                          >
+                            <DropdownMenuItem
+                              disabled={!!processing[member.id] || isProtectedAdmin}
+                              onSelect={() => void toggleRole(member)}
+                              className="min-h-10 rounded-lg"
+                            >
+                              {roleName === "Leader" ? (
+                                <UserMinus aria-hidden="true" className="h-4 w-4" />
+                              ) : (
+                                <UserPlus aria-hidden="true" className="h-4 w-4" />
+                              )}
+                              {roleName === "Leader" ? "Demote to member" : "Promote to leader"}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={isProtectedAdmin}
+                              onSelect={() => openEditDialog(member)}
+                              className="min-h-10 rounded-lg"
+                            >
+                              <Pencil aria-hidden="true" className="h-4 w-4" />
+                              Edit member
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              disabled={!!processing[member.id] || isProtectedAdmin}
+                              onSelect={() => setMemberPendingDelete(member)}
+                              className="min-h-10 rounded-lg"
+                            >
+                              {processing[member.id] ? (
+                                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Trash2 aria-hidden="true" className="h-4 w-4" />
+                              )}
+                              Deactivate member
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleMemberClick(member)}
+                          aria-label={`View details for ${member.fullName}`}
+                          className="grid h-10 w-8 shrink-0 place-items-center text-[#718077] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F7A52]"
+                        >
+                          <ChevronRight aria-hidden="true" className="h-5 w-5" />
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))
         )}
       </div>
 
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <Input 
-          placeholder="Search by name..." 
-          className="pl-10 text-sm" 
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-        />
-      </div>
-
-      <Card className="border shadow-sm overflow-hidden bg-transparent">
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader className="bg-transparent">
-              <TableRow>
-                <TableHead className="text-xs w-8 sm:w-10">#</TableHead>
-                <TableHead className="text-xs">Member Info</TableHead>
-                <TableHead className="text-xs hidden sm:table-cell">Identity</TableHead>
-                <TableHead className="text-xs text-center">Status & Role</TableHead>
-                <TableHead className="text-right text-xs px-1">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow><TableCell colSpan={5} className="text-center py-10"><Loader2 className="animate-spin h-6 w-6 mx-auto text-primary"/></TableCell></TableRow>
-              ) : filteredMembers.map((m, index) => {
-                const roleName = typeof m.role === 'object' ? m.role?.name : (m.role || "Member");
-                return (
-                  <TableRow key={m.id} className="hover:bg-transparent cursor-pointer" onClick={() => handleMemberClick(m)}>
-                    <TableCell className="text-xs sm:text-sm font-mono text-muted-foreground text-center py-2 sm:py-4">{index + 1}</TableCell>
-                    <TableCell className="py-2 sm:py-4">
-                      <div className="flex flex-col">
-                        <span className="font-bold text-xs sm:text-sm truncate max-w-[90px] sm:max-w-[120px]">{m.fullName}</span>
-                        <span className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                          <Phone className="h-2 w-2 flex-shrink-0" /> <span className="truncate">{m.phone || "---"}</span>
-                        </span>
-                      </div>
-                    </TableCell>
-                    
-                    <TableCell className="hidden sm:table-cell py-2 sm:py-4">
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[10px] flex items-center gap-1"><Fingerprint className="h-2 w-2 flex-shrink-0"/> {m.idNumber || "No ID"}</span>
-                        <span className="text-[10px] flex items-center gap-1"><Cake className="h-2 w-2 flex-shrink-0"/> {m.birthDate ? new Date(m.birthDate).toLocaleDateString() : "---"}</span>
-                      </div>
-                    </TableCell>
-
-                    <TableCell className="py-2 sm:py-4">
-                      <div className="flex flex-col items-center gap-1">
-                        <Badge variant="outline" className={`text-[8px] sm:text-[9px] font-bold px-1.5 sm:px-2 py-0.5 ${roleName === 'Leader' ? 'border-orange-500 text-orange-600 bg-orange-50' : 'border-primary/40 text-primary'}`}>
-                          <ShieldCheck className="h-2 w-2 mr-0.5 flex-shrink-0" /> 
-                          <span className="truncate">{roleName}</span>
-                        </Badge>
-                        <Badge className={`text-[8px] sm:text-[9px] border-none px-1.5 sm:px-2 py-0.5 ${
-                          m.memberType === 'STUDENT' ? 'bg-blue-500/10 text-blue-600' : 
-                          m.memberType === 'EMPLOYED' ? 'bg-purple-500/10 text-purple-600' : 'bg-orange-500/10 text-orange-600'
-                        }`}>
-                          {m.memberType}
-                        </Badge>
-                      </div>
-                    </TableCell>
-
-                    <TableCell className="text-right py-2 sm:py-4 px-1">
-                      <div className="flex justify-end gap-0.5 sm:gap-1">
-                        {/* QUICK ROLE TOGGLE - Only visible to Admins */}
-                        {user?.role === 'Admin' && (
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            className={`h-7 w-7 sm:h-8 sm:w-8 ${roleName === 'Leader' ? 'text-orange-500' : 'text-emerald-500'}`} 
-                            onClick={(e) => { e.stopPropagation(); toggleRole(m) }}
-                            title={roleName === 'Leader' ? "Demote to Member" : "Promote to Leader"}
-                            disabled={!!processing[m.id] || roleName === 'Admin'}
-                          >
-                            {processing[m.id] ? <Loader2 className="animate-spin h-3 w-3 sm:h-4 sm:w-4" /> : (roleName === 'Leader' ? <UserMinus className="h-3 w-3 sm:h-4 sm:w-4" /> : <UserPlus className="h-3 w-3 sm:h-4 sm:w-4" />)}
-                          </Button>
-                        )}
-
-                        {user?.role === 'Admin' && (
-                          <Button variant="ghost" size="icon" className="h-7 w-7 sm:h-8 sm:w-8 text-blue-500" onClick={(e) => { e.stopPropagation(); openEditDialog(m) }} disabled={roleName === 'Admin'}>
-                            <Pencil className="h-3 w-3 sm:h-4 sm:w-4" />
-                          </Button>
-                        )}
-                        {user?.role === 'Admin' && (
-                          <Button variant="ghost" size="icon" className="h-7 w-7 sm:h-8 sm:w-8 text-destructive" onClick={(e) => { e.stopPropagation(); handleDelete(m.id) }} disabled={!!processing[m.id] || roleName === 'Admin'}>
-                            {processing[m.id] ? <Loader2 className="animate-spin h-3 w-3 sm:h-4 sm:w-4" /> : <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />}
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
+      {isAdmin && (
+        <Button
+          type="button"
+          onClick={openAddDialog}
+          aria-label="Add member"
+          title="Add member"
+          className="fixed bottom-[calc(6.2rem+env(safe-area-inset-bottom))] right-[max(1.25rem,calc(50%-13.75rem))] z-40 grid !size-[58px] !min-h-[58px] !min-w-[58px] place-items-center rounded-full bg-gradient-to-br from-[#16845A] to-[#07543B] !p-0 text-white shadow-[0_10px_24px_rgba(7,84,59,.32)] ring-4 ring-white/80 transition-all hover:-translate-y-0.5 hover:shadow-[0_13px_28px_rgba(7,84,59,.4)] active:scale-[.97]"
+        >
+          <Plus aria-hidden="true" className="size-7 stroke-[2.5]" />
+        </Button>
+      )}
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="sm:max-w-[450px] w-[95vw] max-h-[90vh] rounded-xl overflow-y-auto">
-          <DialogHeader><DialogTitle className="text-base sm:text-lg">{editingMember ? 'Edit Profile' : 'Add New Member'}</DialogTitle></DialogHeader>
-          <div className="grid gap-3 sm:gap-4 py-2 text-xs sm:text-sm">
-            <div className="space-y-1"><Label className="text-xs sm:text-sm">Full Name</Label><Input value={formData.fullName} onChange={(e) => setFormData({...formData, fullName: e.target.value})} className="text-xs sm:text-sm" /></div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs sm:text-sm">System Role</Label>
-                <Select value={formData.roleName} onValueChange={(v) => setFormData({...formData, roleName: v})}>
-                  <SelectTrigger className="h-8 sm:h-9 text-xs sm:text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {user?.role === 'Admin' ? <SelectItem value="Admin">Admin</SelectItem> : null}
-                    <SelectItem value="Leader">Leader</SelectItem>
-                    <SelectItem value="Member">Member</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs sm:text-sm">Category (Employment)</Label>
-                <Select value={formData.memberType} onValueChange={(v) => setFormData({...formData, memberType: v})}>
-                  <SelectTrigger className="h-8 sm:h-9 text-xs sm:text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="STUDENT">Student</SelectItem>
-                    <SelectItem value="EMPLOYED">Employed</SelectItem>
-                    <SelectItem value="SELF_EMPLOYED">Self-Employed</SelectItem>
-                  </SelectContent>
-                </Select>
+        <DialogContent
+          showCloseButton={false}
+          className="fixed left-1/2 top-auto bottom-0 flex max-h-[min(92dvh,780px)] w-full max-w-[480px] translate-x-[-50%] translate-y-0 flex-col gap-0 overflow-hidden rounded-t-[30px] rounded-b-none border-0 bg-[#FEFFFE] px-5 pb-[calc(.75rem+env(safe-area-inset-bottom))] pt-3 text-[#102F25] shadow-[0_-10px_30px_rgba(16,47,37,.14)] sm:top-1/2 sm:bottom-auto sm:max-h-[min(88dvh,780px)] sm:max-w-lg sm:translate-y-[-50%] sm:rounded-[28px] sm:border sm:p-6"
+        >
+          <div aria-hidden="true" className="mx-auto mb-4 h-1.5 w-11 shrink-0 rounded-full bg-[#D5DFD7] sm:hidden" />
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Close member form"
+              className="absolute right-4 top-4 z-10 size-10 rounded-full bg-[#F1F7F2] text-[#315846] hover:bg-[#E4F1E7] hover:text-[#07543B]"
+            >
+              <X aria-hidden="true" className="size-5" />
+            </Button>
+          </DialogClose>
+          <DialogHeader className="mb-5 shrink-0 pr-12 text-left">
+            <div className="flex items-center gap-3">
+              <span className="grid size-12 shrink-0 place-items-center rounded-full bg-[#E4F4E9] text-[#08784F]">
+                {editingMember ? (
+                  <Pencil aria-hidden="true" className="size-5" />
+                ) : (
+                  <UserPlus aria-hidden="true" className="size-6" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <DialogTitle className="text-[22px] font-extrabold tracking-tight text-[#07543B]">
+                  {editingMember ? "Edit member" : "Add member"}
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] text-[#687C73]">
+                  {editingMember
+                    ? "Update this member’s profile information."
+                    : "Add someone to the choir community."}
+                </DialogDescription>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
-              <div className="space-y-1"><Label className="text-xs sm:text-sm">ID Number</Label><Input value={formData.idNumber} onChange={(e) => setFormData({...formData, idNumber: e.target.value})} className="text-xs sm:text-sm" /></div>
-              <div className="space-y-1"><Label className="text-xs sm:text-sm">Birth Date</Label><Input type="date" value={formData.birthDate} onChange={(e) => setFormData({...formData, birthDate: e.target.value})} className="text-xs sm:text-sm" /></div>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-4 [scrollbar-width:thin]">
+              <div className="space-y-1.5">
+                <Label htmlFor="member-full-name" className="text-[13px] font-bold text-[#164A35]">
+                  Full name <span className="text-[#B5473D]">*</span>
+                </Label>
+                <Input id="member-full-name" required value={formData.fullName} onChange={(e) => setFormData({...formData, fullName: e.target.value})} autoComplete="name" aria-required="true" className="h-[52px] rounded-[15px] border-[#D8E8DC] bg-[#F2F8F3] px-4 text-base text-[#102F25] placeholder:text-[#82948A] focus-visible:bg-white focus-visible:ring-[#16845A] dark:!bg-[#F2F8F3] dark:focus-visible:!bg-white" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="member-phone" className="text-[13px] font-bold text-[#164A35]">
+                  Phone number <span className="font-medium text-[#82948A]">(Optional)</span>
+                </Label>
+                <Input id="member-phone" type="tel" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} autoComplete="tel" placeholder="Enter phone number" className="h-[52px] rounded-[15px] border-[#D8E8DC] bg-[#F2F8F3] px-4 text-base text-[#102F25] placeholder:text-[#82948A] focus-visible:bg-white focus-visible:ring-[#16845A] dark:!bg-[#F2F8F3] dark:focus-visible:!bg-white" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="member-email" className="text-[13px] font-bold text-[#164A35]">
+                  Email address <span className="font-medium text-[#82948A]">(Optional)</span>
+                </Label>
+                <Input id="member-email" type="email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} autoComplete="email" placeholder="Enter email address" className="h-[52px] rounded-[15px] border-[#D8E8DC] bg-[#F2F8F3] px-4 text-base text-[#102F25] placeholder:text-[#82948A] focus-visible:bg-white focus-visible:ring-[#16845A] dark:!bg-[#F2F8F3] dark:focus-visible:!bg-white" />
+              </div>
+              <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="member-role" className="text-[13px] font-bold text-[#164A35]">System role</Label>
+                  <Select value={formData.roleName} onValueChange={(v) => setFormData({...formData, roleName: v})}>
+                    <SelectTrigger id="member-role" className="h-[52px] rounded-[15px] border-[#D8E8DC] bg-[#F2F8F3] px-4 text-base text-[#102F25] focus:ring-[#16845A] dark:!bg-[#F2F8F3] dark:hover:!bg-[#F2F8F3]"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {isAdmin ? <SelectItem value="Admin">Admin</SelectItem> : null}
+                      <SelectItem value="Leader">Leader</SelectItem>
+                      <SelectItem value="Member">Member</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="member-category" className="text-[13px] font-bold text-[#164A35]">Category</Label>
+                  <Select value={formData.memberType} onValueChange={(v) => setFormData({...formData, memberType: v})}>
+                    <SelectTrigger id="member-category" className="h-[52px] rounded-[15px] border-[#D8E8DC] bg-[#F2F8F3] px-4 text-base text-[#102F25] focus:ring-[#16845A] dark:!bg-[#F2F8F3] dark:hover:!bg-[#F2F8F3]"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="STUDENT">Student</SelectItem>
+                      <SelectItem value="EMPLOYED">Employed</SelectItem>
+                      <SelectItem value="SELF_EMPLOYED">Self-employed</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="member-id-number" className="text-[13px] font-bold text-[#164A35]">
+                    ID number <span className="font-medium text-[#82948A]">(Optional)</span>
+                  </Label>
+                  <Input id="member-id-number" value={formData.idNumber} onChange={(e) => setFormData({...formData, idNumber: e.target.value})} autoComplete="off" placeholder="Enter ID number" className="h-[52px] rounded-[15px] border-[#D8E8DC] bg-[#F2F8F3] px-4 text-base text-[#102F25] placeholder:text-[#82948A] focus-visible:bg-white focus-visible:ring-[#16845A] dark:!bg-[#F2F8F3] dark:focus-visible:!bg-white" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="member-birth-date" className="text-[13px] font-bold text-[#164A35]">
+                    Birth date <span className="font-medium text-[#82948A]">(Optional)</span>
+                  </Label>
+                  <Input id="member-birth-date" type="date" value={formData.birthDate} onChange={(e) => setFormData({...formData, birthDate: e.target.value})} className="h-[52px] rounded-[15px] border-[#D8E8DC] bg-[#F2F8F3] px-3 text-base text-[#102F25] focus-visible:bg-white focus-visible:ring-[#16845A] dark:!bg-[#F2F8F3] dark:focus-visible:!bg-white" />
+                </div>
+              </div>
             </div>
-            <div className="space-y-1"><Label className="text-xs sm:text-sm">Phone Number</Label><Input value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} className="text-xs sm:text-sm" /></div>
-          </div>
-          <DialogFooter><Button onClick={handleSubmit} className="w-full h-10" disabled={isSaving}>{isSaving ? <Loader2 className="animate-spin h-4 w-4" /> : 'Save Member Record'}</Button></DialogFooter>
+            <DialogFooter className="mt-1 shrink-0 border-t border-[#E5EEE7] bg-[#FEFFFE] pt-3 sm:flex-col">
+              <Button type="submit" className="h-[54px] w-full rounded-[17px] bg-[#08784F] text-base font-extrabold text-white shadow-[0_5px_14px_rgba(8,120,79,.2)] hover:bg-[#07543B] focus-visible:ring-[#16845A]" disabled={isSaving}>
+                {isSaving ? <Loader2 aria-hidden="true" className="size-5 animate-spin" /> : <Save aria-hidden="true" className="size-5" />}
+                {isSaving ? "Saving…" : editingMember ? "Save changes" : "Save member"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
       {/* Member Detail Modal */}
       <Dialog open={!!selectedMember} onOpenChange={(open) => !open && setSelectedMember(null)}>
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="fixed left-1/2 top-auto bottom-0 flex max-h-[92dvh] w-full max-w-[480px] translate-x-[-50%] translate-y-0 flex-col gap-0 overflow-hidden rounded-t-[30px] rounded-b-none border-0 bg-[#F8FAF6] px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 text-[#102F25] shadow-[0_-10px_30px_rgba(16,47,37,.12)] sm:top-1/2 sm:bottom-auto sm:max-w-2xl sm:translate-y-[-50%] sm:rounded-[28px] sm:border sm:bg-white sm:p-6">
           {selectedMember && (
             <>
-              <DialogHeader>
-                <DialogTitle className="text-2xl">{selectedMember.name}</DialogTitle>
-                <p className="text-sm text-muted-foreground">Attendance & Contribution History</p>
+              <div aria-hidden="true" className="mx-auto mb-4 h-1.5 w-11 shrink-0 rounded-full bg-[#D5DFD7] sm:hidden" />
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+              <DialogHeader className="mb-4 text-left">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-[19px] bg-gradient-to-br from-[#0C8558] to-[#064D37] text-base font-extrabold text-white shadow-[0_3px_7px_rgba(5,84,59,.12)]">
+                    {memberInitials(selectedMember.fullName)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <DialogTitle className="truncate text-xl font-extrabold tracking-tight text-[#102F25]">
+                      {selectedMember.fullName}
+                    </DialogTitle>
+                    <DialogDescription className="mt-1 text-xs text-[#687C73]">
+                      Member profile and activity
+                    </DialogDescription>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Badge className={`rounded-lg border-0 px-2 py-1 text-[10px] font-bold ${memberTypeClasses(selectedMember.memberType)}`}>
+                        {memberTypeLabel(selectedMember.memberType)}
+                      </Badge>
+                      <Badge className="rounded-lg border-0 bg-[#E4F4E9] px-2 py-1 text-[10px] font-bold text-[#07543B]">
+                        <ShieldCheck aria-hidden="true" className="mr-1 h-3 w-3" />
+                        {roleNameFor(selectedMember)}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
               </DialogHeader>
 
+              <div className="mb-4 grid grid-cols-2 gap-2.5 rounded-[20px] border border-[#E7EEE9] bg-white p-3.5 sm:grid-cols-2">
+                <div className="flex min-w-0 items-start gap-2.5 rounded-xl bg-[#F8FAF8] p-3">
+                  <Phone aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#08784F]" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#819087]">Phone</p>
+                    {selectedMember.phone ? (
+                      <a href={`tel:${selectedMember.phone}`} className="mt-0.5 block truncate text-xs font-bold text-[#173B2B]">
+                        {selectedMember.phone}
+                      </a>
+                    ) : (
+                      <p className="mt-0.5 truncate text-xs font-semibold text-[#687C73]">Not provided</p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex min-w-0 items-start gap-2.5 rounded-xl bg-[#F8FAF8] p-3">
+                  <Mail aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#08784F]" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#819087]">Email</p>
+                    <p className="mt-0.5 truncate text-xs font-bold text-[#173B2B]">{selectedMember.email || "Not provided"}</p>
+                  </div>
+                </div>
+                <div className="flex min-w-0 items-start gap-2.5 rounded-xl bg-[#F8FAF8] p-3">
+                  <Fingerprint aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#08784F]" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#819087]">ID number</p>
+                    <p className="mt-0.5 truncate text-xs font-bold text-[#173B2B]">{selectedMember.idNumber || "Not provided"}</p>
+                  </div>
+                </div>
+                <div className="flex min-w-0 items-start gap-2.5 rounded-xl bg-[#F8FAF8] p-3">
+                  <Cake aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#08784F]" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#819087]">Birth date</p>
+                    <p className="mt-0.5 truncate text-xs font-bold text-[#173B2B]">
+                      {selectedMember.birthDate
+                        ? new Date(selectedMember.birthDate).toLocaleDateString()
+                        : "Not provided"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               {loadingDetails ? (
-                <div className="flex justify-center items-center py-8">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <div className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-[20px] bg-white text-sm text-[#687C73]">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#08784F]" />
+                  Loading member history…
                 </div>
               ) : memberDetails ? (
-                <div className="space-y-6">
-                  {/* Member Info */}
-                  <div className="grid grid-cols-2 gap-4 p-4 bg-transparent/30 rounded-lg">
-                    <div>
-                      <p className="text-xs text-muted-foreground mb-1">Phone</p>
-                      <p className="text-sm font-medium">{selectedMember.phone || 'N/A'}</p>
+                <div className="space-y-3.5">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-[18px] border border-[#E0ECE3] bg-white p-3.5">
+                      <p className="text-[11px] font-semibold text-[#687C73]">Attendance rate</p>
+                      <p className="mt-1 text-2xl font-extrabold text-[#08784F]">
+                        {memberDetails.attendances.length > 0
+                          ? Math.round((memberDetails.attendances.filter((a: any) => a.status === "Present").length / memberDetails.attendances.length) * 100)
+                          : 0}%
+                      </p>
                     </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground mb-1">ID Number</p>
-                      <p className="text-sm font-medium">{selectedMember.idNumber || 'N/A'}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground mb-1">Member Type</p>
-                      <Badge variant="outline" className="text-xs">{selectedMember.type || 'N/A'}</Badge>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground mb-1">Role</p>
-                      <Badge variant={selectedMember.role?.name === 'ADMIN' ? 'default' : 'secondary'} className="text-xs">{selectedMember.role?.name || 'Member'}</Badge>
+                    <div className="rounded-[18px] border border-[#E0ECE3] bg-white p-3.5">
+                      <p className="text-[11px] font-semibold text-[#687C73]">Total contributions</p>
+                      <p className="mt-1 truncate text-xl font-extrabold text-[#08784F]">
+                        {memberDetails.contributions.reduce((sum: number, contribution: any) => sum + (Number(contribution.amount) || 0), 0).toLocaleString()} RWF
+                      </p>
                     </div>
                   </div>
 
-                  {/* Recent Attendance Section */}
-                  <div>
-                    <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
-                      <span>📅</span> Recent Attendance
-                    </h3>
-                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                  <section className="rounded-[20px] border border-[#E7EEE9] bg-white p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#102F25]">
+                        <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#08784F]" />
+                        Recent attendance
+                      </h3>
+                      <span className="text-[11px] font-semibold text-[#819087]">
+                        {memberDetails.attendances.length} records
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
                       {memberDetails.attendances.length > 0 ? (
-                        memberDetails.attendances.map((att: any) => (
-                          <div key={att.id} className="flex items-center justify-between p-3 bg-transparent/40 rounded-md">
-                            <div className="flex-1">
-                              <p className="text-sm font-medium">{att.name}</p>
-                              <p className="text-xs text-muted-foreground">{new Date(att.date).toLocaleDateString()}</p>
+                        memberDetails.attendances.map((attendance: any) => (
+                          <div key={attendance.id} className="flex items-center justify-between gap-3 rounded-xl bg-[#F8FAF8] px-3 py-2.5">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-[#173B2B]">{attendance.name}</p>
+                              <p className="mt-0.5 text-[10px] text-[#718077]">{new Date(attendance.date).toLocaleDateString()}</p>
                             </div>
-                            <p className={`text-sm font-medium ${att.status === 'Present' ? 'text-emerald-600' : 'text-red-600'}`}>
-                              {att.status === 'Present' ? 'Present' : 'Missed'}
-                            </p>
+                            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${attendance.status === "Present" ? "bg-[#E2F3E7] text-[#176B43]" : "bg-[#FCE9E7] text-[#A63F36]"}`}>
+                              {attendance.status === "Present" ? "Present" : "Missed"}
+                            </span>
                           </div>
                         ))
                       ) : (
-                        <p className="text-sm text-muted-foreground text-center py-4">No attendance records</p>
+                        <p className="rounded-xl bg-[#F8FAF8] px-3 py-4 text-center text-xs text-[#718077]">No attendance records yet.</p>
                       )}
                     </div>
-                  </div>
+                  </section>
 
-                  {/* Contributions Section */}
-                  <div>
-                    <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
-                      <span>💰</span> Contributions
-                    </h3>
-                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                  <section className="rounded-[20px] border border-[#E7EEE9] bg-white p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#102F25]">
+                        <Wallet aria-hidden="true" className="h-4 w-4 text-[#08784F]" />
+                        Contributions
+                      </h3>
+                      <span className="text-[11px] font-semibold text-[#819087]">
+                        {memberDetails.contributions.length} records
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
                       {memberDetails.contributions.length > 0 ? (
-                        memberDetails.contributions.map((cont: any) => (
-                          <div key={cont.id} className="flex items-center justify-between p-3 bg-transparent/40 rounded-md">
-                            <div className="flex-1">
-                              <p className="text-sm font-medium">{cont.name} <span className="text-xs text-muted-foreground ml-1">({cont.type})</span></p>
-                              <p className="text-xs text-muted-foreground">{new Date(cont.date).toLocaleDateString()}</p>
+                        memberDetails.contributions.map((contribution: any) => (
+                          <div key={contribution.id} className="flex items-center justify-between gap-3 rounded-xl bg-[#F8FAF8] px-3 py-2.5">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-[#173B2B]">
+                                {contribution.name}
+                                {contribution.type && <span className="ml-1 font-medium text-[#718077]">({contribution.type})</span>}
+                              </p>
+                              <p className="mt-0.5 text-[10px] text-[#718077]">{new Date(contribution.date).toLocaleDateString()}</p>
                             </div>
-                            <Badge variant={cont.amount > 0 ? 'default' : 'secondary'} className="text-xs">
-                              {cont.amount > 0 ? `${cont.amount.toFixed(0)} RWF` : 'Not Contributed'}
-                            </Badge>
+                            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${contribution.amount > 0 ? "bg-[#E2F3E7] text-[#176B43]" : "bg-[#F0F2F0] text-[#687C73]"}`}>
+                              {contribution.amount > 0 ? `${Number(contribution.amount).toLocaleString()} RWF` : "Not contributed"}
+                            </span>
                           </div>
                         ))
                       ) : (
-                        <p className="text-sm text-muted-foreground text-center py-4">No contribution records</p>
+                        <p className="rounded-xl bg-[#F8FAF8] px-3 py-4 text-center text-xs text-[#718077]">No contribution records yet.</p>
                       )}
                     </div>
-                  </div>
-
-                  {/* Summary Cards */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="p-4 bg-primary/5 rounded-lg text-center">
-                      <p className="text-xs text-muted-foreground mb-1">Attendance %</p>
-                      <p className="text-3xl font-black text-primary">{memberDetails.attendances.length > 0 ? Math.round((memberDetails.attendances.filter((a: any) => a.status === 'Present').length / memberDetails.attendances.length) * 100) : 0}%</p>
-                    </div>
-                    <div className="p-4 bg-emerald-500/5 rounded-lg text-center">
-                      <p className="text-xs text-muted-foreground mb-1">Total Contributions</p>
-                      <p className="text-3xl font-black text-emerald-600">{memberDetails.contributions.reduce((sum: number, c: any) => sum + (c.amount || 0), 0).toFixed(0)} RWF</p>
-                    </div>
-                  </div>
+                  </section>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground text-center py-8">No data available</p>
+                <p className="rounded-[18px] bg-white px-4 py-8 text-center text-sm text-[#687C73]">Member history is unavailable right now.</p>
               )}
+              </div>
 
-              <DialogFooter>
-                <Button onClick={() => setSelectedMember(null)} variant="outline" className="w-full">
-                  Close
-                </Button>
+              <DialogFooter className="mt-3 grid shrink-0 grid-cols-2 gap-2 border-t border-[#E3EBE5] bg-[#F8FAF6] pt-3 sm:flex-row sm:justify-between sm:bg-white">
+                {isAdmin ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openEditDialog(selectedMember)}
+                      disabled={roleNameFor(selectedMember) === "Admin"}
+                      className="min-h-12 rounded-2xl border-[#D9E5DC] bg-white font-bold text-[#17694A] hover:bg-[#F2F8F3]"
+                    >
+                      <Pencil aria-hidden="true" className="mr-2 h-4 w-4" />
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setMemberPendingDelete(selectedMember)}
+                      disabled={!!processing[selectedMember.id] || roleNameFor(selectedMember) === "Admin"}
+                      className="min-h-12 rounded-2xl border-[#F0D8D5] bg-white font-bold text-[#A63F36] hover:bg-[#FFF4F2]"
+                    >
+                      {processing[selectedMember.id] ? (
+                        <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />
+                      )}
+                      Deactivate
+                    </Button>
+                  </>
+                ) : (
+                  <Button onClick={() => setSelectedMember(null)} variant="outline" className="col-span-2 min-h-12 rounded-2xl border-[#D9E5DC] bg-white font-bold text-[#17694A]">
+                    Close
+                  </Button>
+                )}
               </DialogFooter>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!memberPendingDelete}
+        onOpenChange={(open) => !open && setMemberPendingDelete(null)}
+      >
+        <DialogContent className="fixed left-1/2 top-auto bottom-0 w-full max-w-[480px] translate-x-[-50%] translate-y-0 gap-0 rounded-t-[30px] rounded-b-none border-0 bg-white px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 text-[#102F25] shadow-[0_-10px_30px_rgba(16,47,37,.12)] sm:top-1/2 sm:bottom-auto sm:max-w-md sm:translate-y-[-50%] sm:rounded-[28px] sm:border sm:p-6">
+          <div aria-hidden="true" className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-[#D5DFD7] sm:hidden" />
+          <DialogHeader className="gap-2 text-left">
+            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#FFF0EE] text-[#A63F36]">
+              <Trash2 aria-hidden="true" className="h-5 w-5" />
+            </span>
+            <DialogTitle className="text-xl font-extrabold text-[#102F25]">
+              Deactivate member?
+            </DialogTitle>
+            <DialogDescription className="text-sm leading-relaxed text-[#687C73]">
+              {memberPendingDelete
+                ? `${memberPendingDelete.fullName} will be removed from the active member list. Their attendance and contribution history will be kept.`
+                : "This member will be removed from the active list. Their history will be kept."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-5 grid grid-cols-2 gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setMemberPendingDelete(null)}
+              className="min-h-12 rounded-2xl border-[#D9E5DC] bg-white font-bold text-[#385448] hover:bg-[#F2F8F3]"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!memberPendingDelete || !!processing[memberPendingDelete.id]}
+              onClick={async () => {
+                await handleDelete(memberPendingDelete.id)
+                setMemberPendingDelete(null)
+              }}
+              className="min-h-12 rounded-2xl bg-[#A63F36] font-bold text-white hover:bg-[#8F332D] disabled:bg-[#C9A5A1]"
+            >
+              {memberPendingDelete && processing[memberPendingDelete.id] ? (
+                <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />
+              )}
+              Deactivate
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

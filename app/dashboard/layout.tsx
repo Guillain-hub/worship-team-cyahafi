@@ -12,9 +12,9 @@ export default function DashboardLayout({
   return (
     <SettingsProvider>
       <RoleGuard />
-      <div className="dark min-h-screen bg-slate-950 text-slate-100">
+      <div className="min-h-screen bg-[#E8F3EA] text-[#0F2A1E]">
         <DashboardHeader />
-        <main className="flex-1 min-h-[calc(100vh-7rem)] pb-24 px-3 sm:px-4 md:px-6 lg:px-8 overflow-x-hidden">
+        <main className="min-h-[calc(100vh-7rem)] flex-1 overflow-x-hidden px-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-4 md:px-6 lg:px-8">
           <div className="mx-auto max-w-5xl">{children}</div>
         </main>
         <DashboardFooter />

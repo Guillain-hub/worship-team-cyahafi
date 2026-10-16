@@ -1,17 +1,21 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { Home, LogOut } from "lucide-react"
-import { Separator } from "@/components/ui/separator"
 import { Button } from "@/components/ui/button"
 import AdminNotifications from "@/components/admin-notifications"
 import { useAuth } from "@/components/auth-provider"
-import { ThemeToggle } from "@/components/theme-toggle"
 
 export default function DashboardHeader() {
   const router = useRouter()
+  const pathname = usePathname()
   const { logout } = useAuth()
+  const isActivityAttendancePage =
+    pathname.startsWith("/dashboard/activities/") && pathname.endsWith("/attendance")
+  const currentPage = pathname === "/dashboard"
+    ? "Overview"
+    : pathname.split("/").filter(Boolean).at(-1)?.replace(/-/g, " ") || "Dashboard"
 
   const handleLogout = async () => {
     await logout()
@@ -19,51 +23,36 @@ export default function DashboardHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/95 backdrop-blur-xl shadow-[0_12px_48px_-24px_rgba(0,0,0,0.8)]">
-      <div className="mx-auto flex h-20 max-w-7xl items-center gap-4 px-4 sm:px-6">
-        <div className="inline-flex items-center gap-3 rounded-3xl border border-white/10 bg-white/5 px-4 py-3 shadow-sm shadow-black/10">
-          <div className="flex h-11 w-11 items-center justify-center rounded-3xl bg-primary text-primary-foreground shadow-md shadow-primary/20">
-            <Home className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-[0.4em] text-slate-400">Dashboard</p>
-            <h1 className="truncate text-base font-semibold text-white sm:text-xl">Worship Team Cyahafi</h1>
-          </div>
-        </div>
-
-        <div className="hidden md:flex items-center gap-3">
-          <div className="rounded-full border border-white/10 bg-white/5 px-4 py-2 text-[10px] uppercase tracking-[0.32em] text-slate-400">Premium Platform</div>
-          <div className="rounded-full border border-white/10 bg-white/5 px-4 py-2 text-[10px] uppercase tracking-[0.32em] text-slate-400">Secure Cloud</div>
-        </div>
-
-        <div className="ml-auto flex items-center gap-2">
-          <AdminNotifications />
-          <Separator orientation="vertical" className="hidden h-8 md:block" />
-          {/* <ThemeToggle /> */}
-          <Link href="/" className="hidden sm:inline-flex" style={{ touchAction: 'manipulation' }}>
-            <Button
-              variant="ghost"
-              size="lg"
-              className="gap-2 text-sm text-slate-200 hover:bg-slate-800 hover:text-white transition-colors"
-              type="button"
-            >
-              <Home className="h-5 w-5" />
-              <span>Home</span>
-            </Button>
+    <>
+      <AdminNotifications />
+      {pathname !== "/dashboard" &&
+        pathname !== "/dashboard/members" &&
+      pathname !== "/dashboard/activities" &&
+      !isActivityAttendancePage && (
+        <header className="sticky top-0 z-30 mx-auto flex w-full max-w-[480px] items-center gap-3 border-b border-[#E1EBE3] bg-[#E8F3EA]/95 px-4 py-[calc(0.75rem+env(safe-area-inset-top))] text-[#0F2A1E] backdrop-blur-xl">
+          <Link
+            href="/dashboard"
+            aria-label="Dashboard home"
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#17694A] text-white shadow-sm"
+          >
+            <Home aria-hidden="true" className="h-6 w-6" />
           </Link>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-[#5F6F66]">Worship Team Cyahafi</p>
+            <h1 className="truncate text-xl font-extrabold capitalize">{currentPage}</h1>
+          </div>
           <Button
             variant="ghost"
-            size="lg"
+            size="icon"
             onClick={handleLogout}
-            className="gap-2 rounded-3xl border border-red-500/10 bg-red-500/5 px-4 py-3 text-sm font-semibold text-red-200 hover:text-white hover:bg-red-500/20 transition-colors"
+            aria-label="Log out"
+            className="h-10 w-10 shrink-0 rounded-full text-[#17694A] hover:bg-white"
             type="button"
-            style={{ touchAction: 'manipulation' }}
           >
-            <LogOut className="h-5 w-5" />
-            <span>Logout</span>
+            <LogOut aria-hidden="true" className="h-5 w-5" />
           </Button>
-        </div>
-      </div>
-    </header>
+        </header>
+      )}
+    </>
   )
 }

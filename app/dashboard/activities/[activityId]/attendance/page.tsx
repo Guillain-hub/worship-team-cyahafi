@@ -4,10 +4,8 @@ import { useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
-import { ChevronLeft, Save, Pencil, Check, X, Clock } from "lucide-react"
+import { CalendarDays, ChevronLeft, Clock, MapPin, Save, Search, Users, Check, X } from "lucide-react"
+import { Input } from "@/components/ui/input"
 import { useAuth } from "@/components/auth-provider"
 
 // Updated type to include Excused
@@ -62,6 +60,7 @@ export default function AttendancePage() {
   const [activity, setActivity] = useState<any>(null)
   const [members, setMembers] = useState<any[]>([])
   const [attendance, setAttendance] = useState<Record<string, AttendanceStatus>>({})
+  const [savedAttendance, setSavedAttendance] = useState<Record<string, AttendanceStatus>>({})
   const [hasSavedAttendance, setHasSavedAttendance] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -70,6 +69,7 @@ export default function AttendancePage() {
   const [filterStatus, setFilterStatus] = useState<'All' | 'Present' | 'Absent' | 'Excused'>('All')
   const [assignedLeaderId, setAssignedLeaderId] = useState<string | null>(null)
   const [accessAllowed, setAccessAllowed] = useState<boolean>(true)
+  const [memberSearch, setMemberSearch] = useState("")
 
   // 🔹 LOAD DATA (Correctly handling the new Role object from API)
   useEffect(() => {
@@ -106,6 +106,7 @@ export default function AttendancePage() {
             map[r.memberId] = normalized
           }
           setHasSavedAttendance(true)
+          setSavedAttendance(attendance)
           setIsEditing(false)
         } else {
           // Default everyone to Absent for first time
@@ -115,6 +116,7 @@ export default function AttendancePage() {
           setHasSavedAttendance(false)
         }
         setAttendance(map)
+        setSavedAttendance(map)
 
         // 🔐 Apply attendance lock logic on page load (expiration-only)
         if (!savedFlag) {
@@ -215,158 +217,179 @@ export default function AttendancePage() {
     }
   }
 
+  const visibleMembers = members.filter((member) => {
+    const matchesStatus = filterStatus === "All" || attendance[member.id] === filterStatus
+    const query = memberSearch.trim().toLocaleLowerCase()
+    const matchesSearch =
+      !query ||
+      String(member.fullName || "").toLocaleLowerCase().includes(query) ||
+      String(member.phone || "").toLocaleLowerCase().includes(query)
+    return matchesStatus && matchesSearch
+  })
+  const attendanceCounts = members.reduce(
+    (counts, member) => {
+      const status = attendance[member.id] || "Absent"
+      counts[status] += 1
+      return counts
+    },
+    { Present: 0, Absent: 0, Excused: 0 } as Record<AttendanceStatus, number>,
+  )
+  const changedCount = members.filter(
+    (member) => attendance[member.id] !== savedAttendance[member.id],
+  ).length
+  const userRole = typeof user?.role === "object" ? user.role?.name : user?.role
+  const canManageAttendance =
+    accessAllowed &&
+    ["Admin", "Leader"].includes(userRole || "") &&
+    !attendanceLocked
+
+  const toggleEditMode = () => {
+    if (isEditing) {
+      if (hasSavedAttendance && changedCount > 0 && !confirm("Discard your attendance changes?")) return
+      setAttendance(savedAttendance)
+      setIsEditing(false)
+      return
+    }
+    setIsEditing(true)
+  }
+
+  const markAllPresent = () => {
+    if (isEditing) {
+      setAttendance(Object.fromEntries(members.map((member) => [member.id, "Present"])) as Record<string, AttendanceStatus>)
+    }
+  }
   return (
-    <div className="space-y-6">
-      {/* HEADER */}
-      <div className="flex items-center gap-4">
-        <Button variant="outline" size="icon" asChild className="rounded-full h-10 w-10">
-          <Link href="/dashboard/activities">
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
-        </Button>
-        <div>
-          <h2 className="text-3xl font-bold text-foreground">{activity?.name || "Attendance"}</h2>
-          <p className="text-muted-foreground">
-            {activity?.date ? new Date(activity.date).toLocaleDateString() : ""} — {hasSavedAttendance ? "Viewing Mode" : "Taking Attendance"}
-          </p>
+    <div className="mx-auto min-h-[calc(100vh-7rem)] max-w-5xl pb-[calc(11rem+env(safe-area-inset-bottom))] text-[#0F2A1E]">
+      <header className="relative isolate -mx-3 mb-3 overflow-hidden rounded-b-[30px] bg-gradient-to-br from-[#064B35] via-[#08734B] to-[#0A4E38] px-5 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white shadow-[0_12px_28px_rgba(5,84,59,.16)] sm:-mx-4 sm:mb-5 sm:px-7">
+        <img src="/uploads/pinter.jpg" alt="" aria-hidden="true" className="absolute inset-0 -z-20 size-full object-cover object-center" />
+        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#042B20]/90 via-[#064B35]/75 to-[#064B35]/45" />
+        <div className="relative z-10 flex items-center gap-3">
+          <Button variant="ghost" size="icon" asChild className="size-11 shrink-0 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+            <Link href="/dashboard/activities" aria-label="Back to activities">
+              <ChevronLeft aria-hidden="true" className="size-5" />
+            </Link>
+          </Button>
+          <h1 className="min-w-0 flex-1 truncate text-2xl font-extrabold tracking-tight">Attendance</h1>
+          {canManageAttendance && (
+            <Button type="button" aria-pressed={isEditing} onClick={toggleEditMode} className={`min-h-11 rounded-full border-[1.5px] px-4 text-sm font-bold shadow-sm ${isEditing ? "border-[#17694A] bg-[#17694A] text-white hover:bg-[#12583E]" : "border-[#1F7A52] bg-white text-[#17694A] hover:bg-[#E1F0E6]"}`}>
+              {isEditing ? "Cancel" : "Edit"}
+            </Button>
+          )}
         </div>
-      </div>
+      </header>
+
+      <div className="space-y-3 px-1 sm:px-0">
+        <section aria-label="Activity details" className="rounded-[20px] bg-white px-4 py-3.5 shadow-[0_2px_10px_rgba(15,42,30,.04)]">
+          <b className="block text-lg font-extrabold text-[#0F2A1E]">{activity?.name || "Loading activity…"}</b>
+          <span className="mt-1 block text-[13px] text-[#5F6F66]">
+            {activity?.date ? new Date(activity.date).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : ""}
+            {isEditing ? " · Editing" : attendanceLocked ? " · Closed" : hasSavedAttendance ? " · Viewing" : " · Taking attendance"}
+          </span>
+          {(activity?.time || activity?.location || activity?.attendanceBy) && (
+            <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#5F6F66]">
+              {activity?.time && <span className="inline-flex items-center gap-1"><Clock aria-hidden="true" className="size-3.5" />{activity.time}</span>}
+              {activity?.location && <span className="inline-flex items-center gap-1"><MapPin aria-hidden="true" className="size-3.5" />{activity.location}</span>}
+              {activity?.attendanceBy && <span className="inline-flex items-center gap-1"><Users aria-hidden="true" className="size-3.5" />Leader: {activity.attendanceBy}</span>}
+            </span>
+          )}
+        </section>
+        <section aria-label="Attendance summary. Tap a tile to filter" className="grid grid-cols-4 gap-2">
+          {([
+            ["All", members.length, "text-[#5F6F66]"],
+            ["Present", attendanceCounts.Present, "text-[#1B8A5A]"],
+            ["Excused", attendanceCounts.Excused, "text-[#C77700]"],
+            ["Absent", attendanceCounts.Absent, "text-[#C0392B]"],
+          ] as const).map(([status, count, color]) => (
+            <button key={status} type="button" onClick={() => setFilterStatus(filterStatus === status ? "All" : status as typeof filterStatus)} aria-pressed={filterStatus === status} className={`min-w-0 rounded-[16px] border-2 px-1.5 py-2 text-center shadow-[0_2px_10px_rgba(15,42,30,.04)] transition-colors ${filterStatus === status ? "border-[#17694A] bg-[#E1F0E6]" : "border-transparent bg-white"}`}>
+              <span className={`block text-xl font-extrabold leading-tight ${color}`}>{count}</span>
+              <span className={`mt-1 block truncate text-[10px] font-bold sm:text-[11px] ${color}`}>{status}</span>
+            </button>
+          ))}
+        </section>
 
       {/* Access control message for non-assigned leaders */}
       {!accessAllowed && (
-        <div className="p-4 rounded-md bg-rose-50 border border-rose-200">
-          <p className="text-sm font-bold text-rose-600">❌ You are not allowed to take attendance for this activity.</p>
+        <div role="alert" className="rounded-2xl border border-[#F2D4D0] bg-[#FFF4F2] p-4">
+          <p className="text-sm font-bold text-[#9F443D]">You are not allowed to take attendance for this activity.</p>
           {activity?.attendanceBy ? (
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="mt-1 text-xs text-[#805D58]">
               This activity is assigned to <strong>{activity.attendanceBy}</strong>. Only they or an admin can take attendance.
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground mt-1">Only the assigned leader or an admin can take attendance.</p>
+            <p className="mt-1 text-xs text-[#805D58]">Only the assigned leader or an admin can take attendance.</p>
           )}
         </div>
       )}
 
       {/* Attendance locked message */}
       {accessAllowed && attendanceLocked && (
-        <div className="p-4 rounded-md bg-amber-50 border border-amber-200">
-          <p className="text-sm font-bold text-amber-700">🔒 {lockMessage}</p>
+        <div role="status" className="rounded-2xl border border-[#F1E0B8] bg-[#FFF8E9] p-4">
+          <p className="text-sm font-bold text-[#8A5B13]">{lockMessage}</p>
         </div>
       )}
 
-      {/* ACTIONS BAR */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-transparent p-4 rounded-xl border shadow-sm">
-        <div className="space-y-2">
-          <div className="flex items-center gap-3">
-            <label className="text-sm font-medium">Filter List:</label>
-            <select 
-              value={filterStatus} 
-              onChange={(e) => setFilterStatus(e.target.value as any)} 
-              className="border border-input rounded-md p-2 text-sm bg-background"
-            >
-              <option value="All">All Members</option>
-              <option value="Present">Present</option>
-              <option value="Excused">Excused</option>
-              <option value="Absent">Absent</option>
-            </select>
+      <label className="flex min-h-[50px] items-center gap-2.5 rounded-full bg-white px-4 text-[#5F6F66] shadow-[0_2px_10px_rgba(15,42,30,.04)] focus-within:outline focus-within:outline-2 focus-within:outline-[#1F7A52]">
+        <Search aria-hidden="true" className="size-5 shrink-0" />
+        <Input value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} type="search" placeholder="Search by name" aria-label="Search members" autoComplete="off" className="h-11 min-w-0 border-0 bg-transparent px-0 text-base text-[#0F2A1E] shadow-none placeholder:text-[#7A8B82] focus-visible:ring-0 dark:!bg-transparent" />
+      </label>
+      {canManageAttendance && isEditing && (
+        <Button type="button" onClick={markAllPresent} className="min-h-12 w-full rounded-2xl border-[1.5px] border-dashed border-[#1F7A52] bg-[#E1F0E6] text-sm font-bold text-[#17694A] shadow-none hover:bg-[#D5EBDD]">
+          <Check aria-hidden="true" className="size-4" />
+          Mark everyone present
+        </Button>
+      )}
+
+      <section aria-label="Member attendance list" className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-sm font-extrabold text-[#0F2A1E]">Members</h2>
+          <span className="text-xs font-semibold text-[#5F6F66]">{visibleMembers.length} shown</span>
+        </div>
+        {visibleMembers.length === 0 ? (
+          <div className="rounded-[20px] bg-white px-4 py-10 text-center text-sm text-[#5F6F66] shadow-[0_2px_10px_rgba(15,42,30,.04)]">
+            <Users aria-hidden="true" className="mx-auto size-8 text-[#8AA698]" />
+            <p className="mt-3 font-semibold">No members found</p>
           </div>
-          {activity?.attendanceBy && (
-            <p className="text-xs text-muted-foreground">
-              <strong>Attendance Leader:</strong> {activity.attendanceBy}
-            </p>
-          )}
-        </div>
-
-        <div className="flex gap-2 w-full sm:w-auto">
-          {accessAllowed && hasSavedAttendance && !isEditing && !attendanceLocked && (
-            <Button className="w-full sm:w-auto" onClick={() => setIsEditing(true)}>
-              <Pencil className="mr-2 h-4 w-4" /> Edit
-            </Button>
-          )}
-
-          {accessAllowed && isEditing && (
-            <Button className="w-full sm:w-auto bg-primary text-primary-foreground" onClick={saveAttendance} disabled={loading}>
-              <Save className="mr-2 h-4 w-4" /> {loading ? "Saving..." : "Save Changes"}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* MEMBER TABLE */}
-      <Card className="border shadow-md overflow-hidden bg-transparent">
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader className="bg-transparent">
-              <TableRow>
-                <TableHead className="text-foreground">Member Info</TableHead>
-                <TableHead className="text-center text-foreground">Status Selection</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {members
-                .filter((m) => {
-                  if (filterStatus === 'All') return true
-                  return attendance[m.id] === filterStatus
-                })
-                .map((m) => (
-                  <TableRow key={m.id} className="hover:bg-transparent transition-colors">
-                    <TableCell>
-                      <div className="font-bold text-foreground">{m.fullName}</div>
-                      <div className="text-xs text-muted-foreground">{m.phone || "No phone"}</div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
-                        <Button
-                          size="sm"
-                          disabled={!isEditing}
-                          variant={attendance[m.id] === "Present" ? "default" : "outline"}
-                          className={attendance[m.id] === "Present" ? "bg-emerald-600 hover:bg-emerald-700" : "text-emerald-600 border-emerald-600/20"}
-                          onClick={() => setStatus(m.id, "Present")}
-                          aria-label="Mark present"
-                          title="Present"
-                        >
-                          <Check className="h-4 w-4 mr-0 md:mr-2" />
-                          <span className="hidden md:inline">Present</span>
-                        </Button>
-
-                        <Button
-                          size="sm"
-                          disabled={!isEditing}
-                          variant={attendance[m.id] === "Excused" ? "default" : "outline"}
-                          className={attendance[m.id] === "Excused" ? "bg-orange-500 hover:bg-orange-600" : "text-orange-500 border-orange-500/20"}
-                          onClick={() => setStatus(m.id, "Excused")}
-                          aria-label="Mark excused"
-                          title="Excused"
-                        >
-                          <Clock className="h-4 w-4 mr-0 md:mr-2" />
-                          <span className="hidden md:inline">Excused</span>
-                        </Button>
-
-                        <Button
-                          size="sm"
-                          disabled={!isEditing}
-                          variant={attendance[m.id] === "Absent" ? "default" : "outline"}
-                          className={attendance[m.id] === "Absent" ? "bg-destructive hover:bg-destructive/90" : "text-destructive border-destructive/20"}
-                          onClick={() => setStatus(m.id, "Absent")}
-                          aria-label="Mark missed"
-                          title="Missed"
-                        >
-                          <X className="h-4 w-4 mr-0 md:mr-2" />
-                          <span className="hidden md:inline">Missed</span>
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
+        ) : (
+          <ul className="m-0 list-none rounded-[20px] bg-white px-3.5 shadow-[0_2px_10px_rgba(15,42,30,.04)]">
+            {visibleMembers.map((member) => {
+              const status = attendance[member.id] || "Absent"
+              const initials = String(member.fullName || "?").trim().split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toLocaleUpperCase()).join("")
+              const options: { value: AttendanceStatus; icon: typeof Check; tone: string }[] = [
+                { value: "Present", icon: Check, tone: "p" },
+                { value: "Excused", icon: Clock, tone: "l" },
+                { value: "Absent", icon: X, tone: "a" },
+              ]
+              return (
+                <li key={member.id} className={`flex min-h-[76px] items-center gap-2.5 border-b border-[#E8EEE9] py-3 last:border-0 sm:gap-3`}>
+                  <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#17694A] text-sm font-extrabold text-white">{initials || "?"}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-bold text-[#0F2A1E] sm:text-sm">{member.fullName}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#5F6F66]">{member.phone || "No phone"}{!hasSavedAttendance && status === "Absent" ? " · Not marked" : ""}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-1.5" role="group" aria-label={`Attendance for ${member.fullName}`}>
+                    {options.map(({ value, icon: Icon, tone }) => (
+                      <button key={value} type="button" disabled={!isEditing || !canManageAttendance} aria-pressed={status === value} aria-label={`Mark ${member.fullName} ${value.toLowerCase()}`} title={value} onClick={() => setStatus(member.id, value)} className={`grid size-10 place-items-center rounded-[14px] border-[1.5px] transition-colors disabled:cursor-default ${tone === "p" ? "border-[#C9D3CC] text-[#1B8A5A]" : tone === "l" ? "border-[#C9D3CC] text-[#C77700]" : "border-[#C9D3CC] text-[#C0392B]"} ${status === value ? tone === "p" ? "border-transparent bg-[#1B8A5A] text-white" : tone === "l" ? "border-transparent bg-[#C77700] text-white" : "border-transparent bg-[#C0392B] text-white" : "bg-white"} ${!isEditing && status !== value ? "opacity-30" : ""} ${isEditing ? "hover:bg-[#E1F0E6]" : ""}`}>
+                        <Icon aria-hidden="true" className="size-[18px]" />
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
       
       {!isEditing && hasSavedAttendance && (
-        <div className="text-center p-4 border border-dashed rounded-lg bg-transparent/20">
-          <p className="text-sm text-muted-foreground">
-            Attendance is currently in <strong>View Mode</strong>. Click the Edit button above to make changes.
-          </p>
+        <p className="py-2 text-center text-xs text-[#5F6F66]">Attendance is in view mode. Select Edit to make changes.</p>
+      )}
+      </div>
+      {canManageAttendance && isEditing && (
+        <div className="fixed inset-x-0 bottom-[calc(5.2rem+env(safe-area-inset-bottom))] z-40 mx-auto w-full max-w-[480px] px-4">
+          <Button type="button" onClick={saveAttendance} disabled={loading || (hasSavedAttendance && changedCount === 0)} className="min-h-14 w-full rounded-[28px] bg-[#17694A] text-base font-extrabold text-white shadow-[0_8px_20px_rgba(23,105,74,.35)] hover:bg-[#12583E] disabled:bg-[#9DB5A8] disabled:shadow-none">
+            <Save aria-hidden="true" className="mr-2 size-5" />
+            {loading ? "Saving…" : hasSavedAttendance ? changedCount ? `Save changes (${changedCount})` : "No changes yet" : "Save attendance"}
+          </Button>
         </div>
       )}
     </div>

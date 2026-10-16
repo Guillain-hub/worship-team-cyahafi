@@ -5,8 +5,17 @@ import { getAuthPayload } from '@/lib/auth'
 export async function GET(req: Request) {
   try {
     console.log('GET /api/activities - fetching activities from DB')
-    const activities = await prisma.activity.findMany({ 
-      orderBy: { date: 'desc' } 
+    const activities = await prisma.activity.findMany({
+      select: {
+        id: true,
+        name: true,
+        date: true,
+        time: true,
+        location: true,
+        attendanceBy: true,
+        createdAt: true,
+      },
+      orderBy: { date: 'desc' },
     })
     console.log('GET /api/activities - found', activities.length, 'activities')
     return NextResponse.json({ activities })
@@ -59,6 +68,7 @@ export async function POST(req: Request) {
           lte: weekEnd,
         },
       },
+      select: { id: true },
     })
 
     if (existing) {
@@ -68,6 +78,17 @@ export async function POST(req: Request) {
     // if date parsing fails, fall back to create attempt
   }
 
-  const created = await prisma.activity.create({ data: { name, date: parseLocalDate(date), time, location } })
+  const created = await prisma.activity.create({
+    data: { name, date: parseLocalDate(date), time, location },
+    select: {
+      id: true,
+      name: true,
+      date: true,
+      time: true,
+      location: true,
+      attendanceBy: true,
+      createdAt: true,
+    },
+  })
   return NextResponse.json({ activity: created }, { status: 201 })
 }
