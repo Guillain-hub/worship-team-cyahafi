@@ -1,13 +1,13 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import { useRouter, useParams } from 'next/navigation'
+import { useParams } from 'next/navigation'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Lock, Pencil, Save, ArrowLeft, Loader2, XCircle, CheckCircle2, Phone, Wallet } from 'lucide-react'
+import { Lock, Pencil, Save, ArrowLeft, Loader2, Phone, Search, CalendarDays, CircleCheck, Users, ShieldAlert, ChevronDown, Filter, Clock3, Wallet } from 'lucide-react'
+import { Input } from '@/components/ui/input'
 import { useAuth } from '@/components/auth-provider'
 
 // 1. Logic-only Rates (Not in DB)
@@ -21,38 +21,36 @@ const MEMBER_RATES: Record<string, number> = {
 export default function ContributionDetail() {
   const params = useParams()
   const id = params?.id as string | undefined
-  const { user } = useAuth() 
-  const router = useRouter()
+  const { user } = useAuth()
 
   const [event, setEvent] = useState<any | null>(null)
   const [members, setMembers] = useState<any[]>([])
-  // Check sessionStorage on mount to see if already unlocked
-  const [unlocked, setUnlocked] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        return sessionStorage.getItem('contrib_unlocked') === '1'
-      } catch (e) {
-        return false
-      }
-    }
-    return false
-  })
-  const [passkey, setPasskey] = useState('')
-  const [verifying, setVerifying] = useState(false)
+  const userRole = typeof user?.role === 'object' ? user.role?.name : user?.role
+  const isAssignedLeader = userRole === 'Leader' &&
+    String(event?.assignedLeaderId ?? '') === String(user?.id ?? '')
+  const canEdit = userRole === 'Admin' || isAssignedLeader
   const [filter, setFilter] = useState<'all' | 'paid' | 'pending'>('all')
   const [rows, setRows] = useState<Record<string, { amount: string }>>({})
   const [statusMap, setStatusMap] = useState<Record<string, boolean>>({}) 
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [isEditingMode, setIsEditingMode] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [memberSearch, setMemberSearch] = useState('')
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
 
   async function loadData() {
     setLoading(true)
+    setLoadError('')
     try {
-      const eRes = await fetch(`/api/contributions/${id}`)
-      const mRes = await fetch('/api/members')
-      const eJson = await eRes.json()
+      const [eRes, mRes] = await Promise.all([
+        fetch(`/api/contributions/${id}`),
+        fetch('/api/members'),
+      ])
+      const eJson = await eRes.json().catch(() => ({}))
       const mJson = await mRes.json()
+      if (!eRes.ok) throw new Error([eJson.error, eJson.details].filter(Boolean).join(': ') || `Unable to fetch contribution (${eRes.status})`)
+      if (!mRes.ok) throw new Error(mJson.error || `Unable to fetch members (${mRes.status})`)
       
       const currentEvent = eJson.event || null
       setEvent(currentEvent)
@@ -85,24 +83,15 @@ export default function ContributionDetail() {
       
       setRows(amountMap)
       setStatusMap(statusInit)
-    } catch (err) { console.error(err) } finally { setLoading(false) }
+    } catch (err) {
+      console.error('Unable to load contribution event:', err)
+      setLoadError(err instanceof Error ? err.message : 'Unable to load contribution event.')
+    } finally { setLoading(false) }
   }
 
-  // Load data only when unlocked and when the `id` changes.
   useEffect(() => {
-    if (unlocked) loadData()
-  }, [id, unlocked])
-
-  const verifyPasskey = async () => {
-    setVerifying(true)
-    try {
-      const res = await fetch('/api/contributions/verify-passkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passkey }) })
-      const j = await res.json()
-      if (!res.ok) return alert(j.error || 'Unauthorized')
-      try { sessionStorage.setItem('contrib_unlocked', '1') } catch (e) {}
-      setUnlocked(true)
-    } catch (e) { alert('Network error') } finally { setVerifying(false) }
-  }
+    if (id) loadData()
+  }, [id])
 
   async function handleGlobalSave() {
     setSaving(true)
@@ -111,23 +100,27 @@ export default function ContributionDetail() {
         const isMarkedPaid = statusMap[m.id]
         const amt = rows[m.id]?.amount
         
-        // This remains flexible: We save whatever is in the 'amt' box
-        if (isMarkedPaid && Number(amt) > 0) {
-          return fetch(`/api/contributions/${id}/member`, { 
+        const response = isMarkedPaid && Number(amt) > 0
+          ? await fetch(`/api/contributions/${id}/member`, {
             method: 'PUT', headers: { 'Content-Type': 'application/json' }, 
             body: JSON.stringify({ memberId: m.id, amount: Number(amt) }) 
           })
-        } else {
-          return fetch(`/api/contributions/${id}/member`, { 
+          : await fetch(`/api/contributions/${id}/member`, {
             method: 'DELETE', headers: { 'Content-Type': 'application/json' }, 
             body: JSON.stringify({ memberId: m.id }) 
           })
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}))
+          throw new Error(result.error || 'Unable to save contribution changes')
         }
       })
       await Promise.all(syncPromises)
       await loadData()
       setIsEditingMode(false)
-    } catch (e) { alert("Error saving") } finally { setSaving(false) }
+    } catch (e) {
+      console.error('Contribution save error:', e)
+      alert(e instanceof Error ? e.message : 'Error saving')
+    } finally { setSaving(false) }
   }
 
   const totalPaid = Object.keys(statusMap).reduce((sum, memberId) => {
@@ -136,149 +129,217 @@ export default function ContributionDetail() {
   }, 0)
 
   const filteredMembers = members.filter(m => {
-    if (filter === 'paid') return statusMap[m.id] === true
-    if (filter === 'pending') return statusMap[m.id] === false
-    return true
+    const matchesFilter = filter === 'paid'
+      ? statusMap[m.id] === true
+      : filter === 'pending'
+        ? statusMap[m.id] === false
+        : true
+    const query = memberSearch.trim().toLowerCase()
+    const matchesSearch = !query || [m.fullName, m.phone, m.memberType]
+      .some(value => String(value ?? '').toLowerCase().includes(query))
+    return matchesFilter && matchesSearch
   })
 
   if (loading) return <div className="p-20 text-center"><Loader2 className="animate-spin mx-auto h-8 w-8 text-primary" /></div>
+  if (loadError) return (
+    <div className="p-8 text-center space-y-4">
+      <p className="text-sm text-destructive">{loadError}</p>
+      <Button variant="outline" onClick={loadData}>Retry</Button>
+    </div>
+  )
 
   return (
-    <div className="flex flex-col min-h-screen bg-background text-foreground">
+    <main className="min-h-screen bg-[linear-gradient(160deg,#F4FBF7_0%,#EAF5EF_100%)] pb-28 text-[#173D2F]">
+      <header className="relative isolate mx-auto overflow-hidden rounded-b-[24px] border-b border-[#064B35] text-white shadow-[0_10px_28px_rgba(5,84,59,.15)]">
+        <img src="/uploads/pinter.jpg" alt="" aria-hidden="true" className="absolute inset-0 -z-20 size-full object-cover object-[center_42%]" />
+        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#034632]/95 via-[#006044]/85 to-[#08764F]/75" />
+        <div className="mx-auto flex w-full max-w-[760px] items-center gap-3 px-4 py-4 sm:px-6 sm:py-5">
+          <Link href="/dashboard/contributions" aria-label="Back to contributions" className="grid size-12 shrink-0 place-items-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+            <ArrowLeft aria-hidden="true" className="size-5" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-white/80">Worship Team Cyahafi <span className="px-1">•</span> Contribution</p>
+            <h1 className="mt-0.5 truncate text-2xl font-extrabold tracking-tight sm:text-[28px]">{event?.name}</h1>
+            <p className="mt-1 text-sm text-white/85">Total collected: <span className="font-extrabold text-white">RWF {totalPaid.toLocaleString()}</span></p>
+          </div>
+          {canEdit && !event?.locked && (
+            isEditingMode ? (
+              <Button onClick={handleGlobalSave} disabled={saving} className="h-12 shrink-0 rounded-full bg-white px-4 font-bold text-[#08764F] shadow-sm hover:bg-[#EAF4ED] sm:px-5">
+                {saving ? <Loader2 aria-hidden="true" className="mr-2 size-5 animate-spin" /> : <Wallet aria-hidden="true" className="mr-2 size-5" />}
+                {saving ? 'Saving...' : 'Save'}
+              </Button>
+            ) : (
+              <Button onClick={() => setIsEditingMode(true)} className="h-12 shrink-0 rounded-full bg-white px-4 font-bold text-[#08764F] shadow-sm hover:bg-[#EAF4ED] sm:px-5">
+                <Pencil aria-hidden="true" className="mr-2 size-5" />
+                Edit
+              </Button>
+            )
+          )}
+        </div>
+      </header>
 
-      {/* PASSKEY OVERLAY */}
-      {!unlocked && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div 
-            className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat transition-transform duration-[10000ms] scale-110 hover:scale-100"
-            style={{ backgroundImage: `url('https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?q=80&w=2070')` }}
-          />
-          <div className="absolute inset-0 z-10 bg-black/30 backdrop-blur-[2px]" />
-
-          <div className="relative z-20 w-full max-w-md px-6">
-            <div className="w-full bg-white/10 backdrop-blur-xl border border-white/10 rounded-2xl p-6 md:p-8 shadow-xl">
-              <h3 className="text-lg font-bold mb-2 text-white">Passkey required</h3>
-              <p className="text-sm text-white/80 mb-4">Enter the contributions passkey to view this page.</p>
-              <Input type="password" value={passkey} onChange={(e) => setPasskey(e.target.value)} placeholder="Passkey" className="mb-4 bg-white/5 text-white/90" />
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => { setPasskey(''); try { sessionStorage.removeItem('contrib_unlocked') } catch(e){} }}>Cancel</Button>
-                <Button onClick={verifyPasskey} disabled={verifying}>{verifying ? 'Checking...' : 'Enter'}</Button>
-              </div>
+      <div className="mx-auto max-w-[760px] space-y-5 px-4 py-4 sm:px-6 sm:py-5">
+        <section className="flex min-h-[72px] items-center gap-4 rounded-2xl border border-[#DDEBE3] bg-white/90 px-4 py-3 shadow-[0_4px_16px_rgba(24,86,61,.05)]">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <CalendarDays aria-hidden="true" className="size-7 shrink-0 text-[#078653]" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[#173D2F]">{event?.date ? new Date(event.date).toLocaleDateString() : 'Date not set'}</p>
+              <p className="text-xs text-[#788BA4]">Collection date</p>
             </div>
-            <p className="text-white/20 text-[9px] font-black uppercase tracking-[0.8em] mt-4 text-center">ADEPR CYAHAFI • 2026</p>
           </div>
-        </div>
-      )}
-      
-      {/* NAVIGATION BAR */}
-      <div className="sticky top-0 z-20 bg-background/80 backdrop-blur-md border-b px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => router.back()} className="h-8 w-8">
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <div>
-            <h1 className="text-sm font-bold truncate max-w-[150px]">{event?.name}</h1>
-            <p className="text-[10px] text-muted-foreground">Total Collected: <span className="text-emerald-600 font-bold">FRW {totalPaid.toLocaleString()}</span></p>
+          <span aria-hidden="true" className="h-10 w-px shrink-0 bg-[#DDEBE3]" />
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <Users aria-hidden="true" className="size-7 shrink-0 text-[#078653]" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[#173D2F]">{members.length} members</p>
+              <p className="text-xs text-[#788BA4]">Total members</p>
+            </div>
           </div>
-        </div>
+        </section>
 
-        {!event?.locked && (
-          isEditingMode ? (
-            <Button size="sm" onClick={handleGlobalSave} disabled={saving} className="bg-emerald-600 h-8 text-xs px-4">
-              {saving ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Save className="h-3 w-3 mr-1" />}
-              Save Changes
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => setIsEditingMode(true)} variant="outline" className="h-8 text-xs px-4">
-              <Pencil className="h-3 w-3 mr-1" /> Enter Editing Mode
-            </Button>
-          )
+        {userRole === 'Leader' && !isAssignedLeader && (
+          <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-[#694B15]">
+            <ShieldAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-700" />
+            <p><span className="font-bold">View only.</span> You are not assigned to this contribution event. Ask an Admin to assign you before editing or marking payments.</p>
+          </div>
         )}
-      </div>
 
-      <div className="px-4 py-2 border-b bg-transparent/20">
-        <Tabs value={filter} onValueChange={(val: any) => setFilter(val)} className="w-full">
-          <TabsList className="grid grid-cols-3 w-full h-8">
-            <TabsTrigger value="all" className="text-xs">All Members</TabsTrigger>
-            <TabsTrigger value="paid" className="text-xs">Paid</TabsTrigger>
-            <TabsTrigger value="pending" className="text-xs">Pending</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
+        {userRole !== 'Admin' && userRole !== 'Leader' && (
+          <div role="status" className="rounded-2xl border border-[#DFEAE2] bg-white px-4 py-3 text-sm text-[#5E7166]">
+            This contribution list is read-only. An Admin or the assigned Leader can update payment records.
+          </div>
+        )}
 
-      <div className="flex-1 overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="w-8 px-2 text-center text-[10px]">#</TableHead>
-              <TableHead className="text-[10px]">MEMBER</TableHead>
-              <TableHead className="text-[10px]">AMOUNT (FRW)</TableHead>
-              <TableHead className="w-10 text-center text-[10px]">STATUS</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        {event?.locked && (
+          <div role="status" className="flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-[#694B15]">
+            <Lock aria-hidden="true" className="size-4 shrink-0" /> This event is locked; contribution records cannot be changed.
+          </div>
+        )}
+
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-[23px] font-extrabold tracking-tight text-[#123F3B]">Contribution members</h2>
+            <p className="mt-0.5 text-sm text-[#718DA0]">Review payment status and contribution amounts.</p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-[#547888]" />
+              <Input value={memberSearch} onChange={e => setMemberSearch(e.target.value)} aria-label="Search contribution members" placeholder="Search by name, phone, or type..." className="h-[50px] rounded-full border-[#D8E9E7] bg-white pl-12 text-sm placeholder:text-[#7D9BA9] focus-visible:border-[#16845A] focus-visible:ring-[#16845A]/25" />
+            </div>
+            <div className="relative shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={filterMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setFilterMenuOpen(open => !open)}
+                className="h-[50px] gap-2 rounded-full border-[#DDEBE5] bg-white px-3.5 font-bold text-[#17694A] shadow-sm hover:bg-[#F4FAF6] sm:px-5"
+              >
+                <Filter aria-hidden="true" className="size-5" />
+                <span>Filter</span>
+                <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${filterMenuOpen ? 'rotate-180' : ''}`} />
+              </Button>
+              {filterMenuOpen && (
+                <div role="menu" aria-label="Payment status filters" className="absolute right-0 top-full z-20 mt-2 w-44 rounded-xl border border-[#DDEBE5] bg-white p-1.5 shadow-lg">
+                  {(['all', 'paid', 'pending'] as const).map(option => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setFilter(option)
+                        setFilterMenuOpen(false)
+                      }}
+                      className={`flex min-h-10 w-full items-center justify-between rounded-lg px-3 text-left text-sm font-semibold capitalize ${filter === option ? 'bg-[#E4F3E8] text-[#08764F]' : 'text-[#49675C] hover:bg-[#F4F8F5]'}`}
+                    >
+                      {option === 'all' ? 'All members' : option}
+                      {filter === option && <CircleCheck aria-hidden="true" className="size-4" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <Tabs value={filter} onValueChange={(val) => {
+            if (val === 'all' || val === 'paid' || val === 'pending') setFilter(val)
+          }} className="w-full">
+            <TabsList className="grid h-11 w-full max-w-none grid-cols-3 rounded-full bg-[#DFEFEB] p-1">
+              <TabsTrigger value="all" className="rounded-full text-xs font-semibold text-[#17694A] data-[state=active]:bg-[#08764F] data-[state=active]:text-white data-[state=active]:shadow-sm">All ({members.length})</TabsTrigger>
+              <TabsTrigger value="paid" className="rounded-full text-xs font-semibold text-[#17694A] data-[state=active]:bg-[#08764F] data-[state=active]:text-white data-[state=active]:shadow-sm">Paid ({members.filter(member => statusMap[member.id] === true).length})</TabsTrigger>
+              <TabsTrigger value="pending" className="rounded-full text-xs font-semibold text-[#17694A] data-[state=active]:bg-[#08764F] data-[state=active]:text-white data-[state=active]:shadow-sm">Pending ({members.filter(member => statusMap[member.id] === false).length})</TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <div className="grid gap-2">
             {filteredMembers.map((m, index) => {
-              const currentAmount = rows[m.id]?.amount || '';
-              const isChecked = !!statusMap[m.id];
-              const hasAmount = Number(currentAmount) > 0;
-              
+              const currentAmount = rows[m.id]?.amount || ''
+              const isChecked = !!statusMap[m.id]
+              const hasAmount = Number(currentAmount) > 0
+              const canChangePayment = isEditingMode && canEdit && !event?.locked
+
               return (
-                <TableRow key={m.id} className={`${isChecked ? "bg-emerald-500/5" : ""} active:bg-transparent transition-colors`}>
-                  <TableCell className="px-2 text-center text-[10px] text-muted-foreground">{index + 1}</TableCell>
-                  
-                  <TableCell className="px-2 py-3">
-                    <div className="flex flex-col">
-                      <span className="text-xs font-bold">{m.fullName}</span>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <Badge variant="secondary" className="text-[7px] h-3 px-1 uppercase leading-none font-bold">{m.memberType}</Badge>
-                        <div className="text-[11px] text-muted-foreground flex items-center gap-2">
-                          <Phone className="h-3 w-3" />
-                          <span className="truncate">{m.phone || '---'}</span>
-                        </div>
+                <article key={m.id} className={`grid grid-cols-[minmax(0,1fr)_76px_70px] items-center gap-1 rounded-2xl border bg-white px-2 py-2 shadow-[0_3px_12px_rgba(23,61,47,.035)] transition-colors min-[390px]:grid-cols-[minmax(0,1fr)_92px_78px] min-[390px]:gap-1.5 min-[390px]:px-2.5 sm:grid-cols-[minmax(0,1fr)_170px_120px] sm:gap-0 sm:px-4 sm:py-2.5 ${isChecked ? 'border-[#D7EDE2]' : 'border-[#DFEAE2]'}`}>
+                  <div className="flex min-w-0 items-center gap-1.5 sm:gap-3 sm:pr-4">
+                    <div aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[#17694A] text-xs font-extrabold text-white min-[390px]:size-9 sm:size-11 sm:text-sm">{index + 1}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-col items-start gap-0.5 sm:gap-1">
+                        <h3 className="w-full truncate text-[11px] font-bold leading-tight text-[#123F3B] min-[390px]:text-xs sm:text-sm">{m.fullName}</h3>
+                        {m.memberType && <Badge variant="secondary" title={m.memberType} className="h-4 max-w-full truncate rounded-lg bg-[#E2F4ED] px-1.5 text-[8px] font-bold uppercase leading-none text-[#08764F] min-[390px]:text-[9px] sm:h-5 sm:px-2 sm:text-[10px]">{m.memberType}</Badge>}
                       </div>
+                      <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[9px] leading-tight text-[#718DA0] sm:gap-1.5 sm:text-xs">
+                        <Phone aria-hidden="true" className="size-3 shrink-0" />
+                        <span className="truncate">{m.phone || 'No phone yet'}</span>
+                      </p>
                     </div>
-                  </TableCell>
-                  
-                  <TableCell className="px-1">
+                  </div>
+
+                  <label className="flex min-w-0 flex-col justify-center gap-0.5 border-l border-[#EEF3EF] pl-1.5 text-[8px] font-medium normal-case leading-tight tracking-normal text-[#5C8A9B] min-[390px]:pl-2 min-[390px]:text-[9px] sm:gap-1 sm:px-4 sm:py-1 sm:text-[10px]">
+                    <span className="truncate">Amount (RWF)</span>
                     <input
                       type="number"
                       inputMode="decimal"
+                      min="0"
                       value={currentAmount}
-                      disabled={!isEditingMode}
+                      disabled={!canChangePayment}
                       onChange={(e) => {
-                        const val = e.target.value;
-                        setRows(prev => ({ ...prev, [m.id]: { amount: val } }));
-                        if (Number(val) <= 0) setStatusMap(prev => ({ ...prev, [m.id]: false }));
+                        const val = e.target.value
+                        setRows(prev => ({ ...prev, [m.id]: { amount: val } }))
+                        if (Number(val) <= 0) setStatusMap(prev => ({ ...prev, [m.id]: false }))
                       }}
-                      className={`w-20 h-8 px-2 border rounded text-xs font-mono ${
-                        !isEditingMode 
-                          ? "bg-transparent border-transparent text-foreground" 
-                          : "bg-transparent border-input focus:ring-1 ring-primary/30 outline-none"
-                      }`}
+                      className={`h-8 w-full min-w-0 rounded-lg border px-1.5 text-xs font-medium tabular-nums tracking-normal outline-none transition focus-visible:ring-2 focus-visible:ring-[#16845A]/30 min-[390px]:px-2 min-[390px]:text-sm sm:h-10 sm:rounded-xl sm:px-2.5 ${!canChangePayment ? 'border-[#D7E9EB] bg-white text-[#173D2F]' : 'border-[#D7E9EB] bg-white text-[#173D2F] focus:border-[#16845A]'}`}
                     />
-                  </TableCell>
+                  </label>
 
-                  <TableCell className="px-2 text-center">
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      disabled={!isEditingMode || !hasAmount}
-                      onChange={(e) => setStatusMap(prev => ({ ...prev, [m.id]: e.target.checked }))}
-                      className="h-5 w-5 rounded accent-emerald-600 cursor-pointer"
-                    />
-                  </TableCell>
-                </TableRow>
+                  <div className="flex min-w-0 items-center border-l border-[#EEF3EF] pl-1 sm:px-3 sm:py-1">
+                    <button
+                      type="button"
+                      aria-label={`Mark ${m.fullName} as ${isChecked ? 'pending' : 'paid'}`}
+                      aria-pressed={isChecked}
+                      disabled={!canChangePayment || !hasAmount}
+                      onClick={() => setStatusMap(prev => ({ ...prev, [m.id]: !prev[m.id] }))}
+                      className={`flex h-8 min-w-0 w-full items-center justify-center gap-1 rounded-full px-1 text-[9px] font-bold normal-case tracking-normal transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-1 min-[390px]:gap-1.5 min-[390px]:px-1.5 min-[390px]:text-[10px] sm:h-10 sm:gap-2 sm:px-2 sm:text-xs ${isChecked ? 'bg-[#E2F4ED] text-[#08764F]' : 'bg-[#FFF2D9] text-[#B76B00]'} ${canChangePayment && hasAmount ? 'cursor-pointer hover:brightness-[.98]' : 'cursor-not-allowed opacity-90'}`}
+                      title={hasAmount ? (isChecked ? 'Mark as pending' : 'Mark as paid') : 'Enter a positive amount first'}
+                    >
+                      {isChecked ? <CircleCheck aria-hidden="true" className="size-3.5 shrink-0 fill-[#08764F] text-white min-[390px]:size-4 sm:size-5" /> : <Clock3 aria-hidden="true" className="size-3.5 shrink-0 min-[390px]:size-4 sm:size-5" />}
+                      {isChecked ? 'Paid' : 'Pending'}
+                      <ChevronDown aria-hidden="true" className="hidden size-3 shrink-0 text-current min-[390px]:block sm:size-4" />
+                    </button>
+                  </div>
+                </article>
               )
             })}
-          </TableBody>
-        </Table>
+            {filteredMembers.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-[#CFDED3] bg-white px-5 py-12 text-center">
+                <Users aria-hidden="true" className="mx-auto size-8 text-[#91A398]" />
+                <p className="mt-3 font-semibold text-[#49675C]">No members found</p>
+                <p className="mt-1 text-sm text-[#829188]">Try changing your search or payment filter.</p>
+              </div>
+            )}
+          </div>
+        </section>
       </div>
-
-      {event?.locked && (
-        <div className="fixed bottom-0 w-full bg-slate-950 text-white p-2 text-center text-[10px] uppercase font-bold flex items-center justify-center gap-2">
-          <Lock className="h-3 w-3" /> Records Locked
-        </div>
-      )}
-    </div>
+    </main>
   )
 }

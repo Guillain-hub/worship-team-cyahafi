@@ -53,6 +53,13 @@ pnpm prisma db push
 
 This creates all tables in your Supabase database.
 
+When deploying contribution leader assignment, apply
+`prisma/migrations/20261021133200_assign_contribution_leader/migration.sql`
+to the same Supabase database before deploying the app. The contribution API
+reads the new `ContributionEvent.assignedLeaderId` column; if the database has
+not been updated, contribution loading fails with a missing-column error.
+You can run this additive SQL once in the Supabase SQL Editor.
+
 ### 3. Create Your Admin Account
 
 ```bash

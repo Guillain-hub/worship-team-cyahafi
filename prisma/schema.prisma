@@ -33,9 +33,10 @@ model Member {
   role      Role?    @relation(fields: [roleId], references: [id])
   createdAt DateTime @default(now())
 
-  attendance    Attendance[]
-  contributions Contribution[]
-  expenses      Expense[]
+  attendance                 Attendance[]
+  contributions              Contribution[]
+  expenses                   Expense[]
+  assignedContributionEvents ContributionEvent[] @relation("ContributionEventLeader")
 }
 
 model Activity {
@@ -77,18 +78,22 @@ model Contribution {
 }
 
 model ContributionEvent {
-  id            String   @id @default(uuid())
-  name          String
-  date          DateTime
-  actualTotal   Float    @default(0)
-  amountSpent   Float    @default(0)
-  expenseReason String?
-  type          String   @default("MONTHLY") // e.g., MONTHLY or WEDDING
-  locked        Boolean  @default(false)
-  createdAt     DateTime @default(now())
+  id               String   @id @default(uuid())
+  name             String
+  date             DateTime
+  assignedLeaderId String?
+  actualTotal      Float    @default(0)
+  amountSpent      Float    @default(0)
+  expenseReason    String?
+  type             String   @default("MONTHLY") // e.g., MONTHLY or WEDDING
+  locked           Boolean  @default(false)
+  createdAt        DateTime @default(now())
 
-  contributions Contribution[]
-  Expense       Expense[]
+  contributions  Contribution[]
+  assignedLeader Member?        @relation("ContributionEventLeader", fields: [assignedLeaderId], references: [id], onDelete: SetNull)
+  Expense        Expense[]
+
+  @@index([assignedLeaderId])
 }
 
 model Expense {

@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { canEditContributionEvent, getContributionActor } from '@/lib/contribution-access'
 
-export async function GET(_req: Request, context: any) {
+export async function GET(req: Request, context: any) {
   try {
+    const actor = await getContributionActor(req)
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
     const params = await context.params
     const id = params?.id
 
@@ -13,8 +17,13 @@ export async function GET(_req: Request, context: any) {
       where: { id }, 
       include: { 
         contributions: { 
-          include: { member: true } 
-        } 
+          include: {
+            member: {
+              select: { id: true, fullName: true, phone: true, memberType: true },
+            },
+          },
+        },
+        assignedLeader: { select: { id: true, fullName: true } },
       } 
     })
 
@@ -33,7 +42,10 @@ export async function GET(_req: Request, context: any) {
     })
   } catch (err: any) {
     console.error('GET /api/contributions/[id] error:', err)
-    return NextResponse.json({ error: 'Failed to fetch event details' }, { status: 500 })
+    return NextResponse.json({
+      error: 'Failed to fetch event details',
+      details: String(err?.message || err),
+    }, { status: 500 })
   }
 }
 
@@ -53,6 +65,9 @@ export async function POST(req: Request, context: any) {
 
     const ev = await prisma.contributionEvent.findUnique({ where: { id } })
     if (!ev) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
+    if (!(await canEditContributionEvent(req, ev))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
     if (ev.locked) return NextResponse.json({ error: 'Event is locked' }, { status: 409 })
 
     // Use a transaction to create contributions and lock the event simultaneously
@@ -94,16 +109,30 @@ export async function POST(req: Request, context: any) {
 
 export async function PATCH(req: Request, context: any) {
   try {
+    const actor = await getContributionActor(req)
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (actor.role?.name !== 'Admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
     const params = await context.params
     const id = params?.id
 
     if (!id) return NextResponse.json({ error: 'Missing id parameter' }, { status: 400 })
 
     const body = await req.json().catch(() => ({}))
-    const { name, date, type, expectedTotal } = body
+    const { name, date, type, expectedTotal, assignedLeaderId } = body
 
     const ev = await prisma.contributionEvent.findUnique({ where: { id } })
     if (!ev) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
+
+    if (assignedLeaderId) {
+      const leader = await prisma.member.findUnique({
+        where: { id: assignedLeaderId },
+        include: { role: true },
+      })
+      if (!leader?.isActive || leader.role?.name !== 'Leader') {
+        return NextResponse.json({ error: 'Select an active leader' }, { status: 400 })
+      }
+    }
     
     // Allow editing even if locked, but only for certain fields like 'expectedTotal' or 'name'
     // If you want a strict lock, keep the line below:
@@ -114,6 +143,7 @@ export async function PATCH(req: Request, context: any) {
     if (date) data.date = new Date(date)
     if (type) data.type = type
     if (expectedTotal !== undefined) data.expectedTotal = Number(expectedTotal)
+    if (assignedLeaderId !== undefined) data.assignedLeaderId = assignedLeaderId || null
 
     const updated = await prisma.contributionEvent.update({ 
       where: { id }, 
@@ -129,6 +159,10 @@ export async function PATCH(req: Request, context: any) {
 
 export async function DELETE(req: Request, context: any) {
   try {
+    const actor = await getContributionActor(req)
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (actor.role?.name !== 'Admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
     const params = await context.params
     const id = params?.id
     if (!id) return NextResponse.json({ error: 'Missing id parameter' }, { status: 400 })

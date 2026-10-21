@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { canEditContributionEvent } from '@/lib/contribution-access'
 
 async function resolveParams(context: any) {
   const params = context?.params
@@ -16,6 +17,9 @@ export async function PUT(req: Request, context: any) {
     if (!memberId) return NextResponse.json({ error: 'memberId required' }, { status: 400 })
     const ev = await prisma.contributionEvent.findUnique({ where: { id } })
     if (!ev) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
+    if (!(await canEditContributionEvent(req, ev))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
     if (ev.locked) return NextResponse.json({ error: 'Event already locked' }, { status: 409 })
 
     // upsert by memberId+eventId (no unique constraint) -> find then create/update
@@ -44,6 +48,9 @@ export async function DELETE(req: Request, context: any) {
     if (!memberId) return NextResponse.json({ error: 'memberId required' }, { status: 400 })
     const ev = await prisma.contributionEvent.findUnique({ where: { id } })
     if (!ev) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
+    if (!(await canEditContributionEvent(req, ev))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
     if (ev.locked) return NextResponse.json({ error: 'Event already locked' }, { status: 409 })
 
     const existing = await prisma.contribution.findFirst({ where: { eventId: id, memberId } })

@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getContributionActor } from '@/lib/contribution-access'
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const actor = await getContributionActor(req)
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
     const events = await prisma.contributionEvent.findMany({
       orderBy: { date: 'desc' },
       include: { 
-        contributions: true 
+        contributions: true,
+        assignedLeader: { select: { id: true, fullName: true } },
       },
     })
 
@@ -26,23 +31,42 @@ export async function GET() {
         expectedTotal: 0, 
         actualTotal: totalCollected,
         totalContributors: uniquePayers,
+        assignedLeaderId: e.assignedLeaderId,
+        assignedLeader: e.assignedLeader,
       }
     })
 
     return NextResponse.json({ events: rows })
   } catch (err: any) {
     console.error('GET /api/contributions error:', err)
-    return NextResponse.json({ error: String(err?.message || err) }, { status: 500 })
+    return NextResponse.json({
+      error: 'Failed to fetch contribution events',
+      details: String(err?.message || err),
+    }, { status: 500 })
   }
 }
 
 export async function POST(req: Request) {
   try {
+    const actor = await getContributionActor(req)
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (actor.role?.name !== 'Admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
     const body = await req.json()
-    const { name, date, type } = body
+    const { name, date, type, assignedLeaderId } = body
 
     if (!name) {
       return NextResponse.json({ error: 'Name is required' }, { status: 400 })
+    }
+
+    if (assignedLeaderId) {
+      const leader = await prisma.member.findUnique({
+        where: { id: assignedLeaderId },
+        include: { role: true },
+      })
+      if (!leader?.isActive || leader.role?.name !== 'Leader') {
+        return NextResponse.json({ error: 'Select an active leader' }, { status: 400 })
+      }
     }
 
     const parsedDate = date ? new Date(date) : new Date()
@@ -53,6 +77,7 @@ export async function POST(req: Request) {
         name,
         date: parsedDate,
         type: type || 'MONTHLY',
+        assignedLeaderId: assignedLeaderId || null,
         locked: false,
         // contributions is a relation, so we don't include it here
       }
