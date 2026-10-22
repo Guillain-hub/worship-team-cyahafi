@@ -9,6 +9,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Lock, Pencil, Save, ArrowLeft, Loader2, Phone, Search, CalendarDays, CircleCheck, Users, ShieldAlert, ChevronDown, Filter, Clock3, Wallet } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { useAuth } from '@/components/auth-provider'
+import { useToast } from '@/hooks/use-toast'
+import { DashboardSkeleton } from '@/components/ui/dashboard-skeleton'
 
 // 1. Logic-only Rates (Not in DB)
 const MEMBER_RATES: Record<string, number> = {
@@ -22,6 +24,7 @@ export default function ContributionDetail() {
   const params = useParams()
   const id = params?.id as string | undefined
   const { user } = useAuth()
+  const { toast } = useToast()
 
   const [event, setEvent] = useState<any | null>(null)
   const [members, setMembers] = useState<any[]>([])
@@ -39,8 +42,8 @@ export default function ContributionDetail() {
   const [memberSearch, setMemberSearch] = useState('')
   const [filterMenuOpen, setFilterMenuOpen] = useState(false)
 
-  async function loadData() {
-    setLoading(true)
+  async function loadData(showLoading = true) {
+    if (showLoading) setLoading(true)
     setLoadError('')
     try {
       const [eRes, mRes] = await Promise.all([
@@ -86,7 +89,9 @@ export default function ContributionDetail() {
     } catch (err) {
       console.error('Unable to load contribution event:', err)
       setLoadError(err instanceof Error ? err.message : 'Unable to load contribution event.')
-    } finally { setLoading(false) }
+    } finally {
+      if (showLoading) setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -115,11 +120,21 @@ export default function ContributionDetail() {
         }
       })
       await Promise.all(syncPromises)
-      await loadData()
+      await loadData(false)
       setIsEditingMode(false)
+      toast({
+        title: 'Contributions saved successfully',
+        description: 'Member payment records have been updated.',
+        variant: 'success',
+        duration: 3500,
+      })
     } catch (e) {
       console.error('Contribution save error:', e)
-      alert(e instanceof Error ? e.message : 'Error saving')
+      toast({
+        title: 'Unable to save contributions',
+        description: e instanceof Error ? e.message : 'Please try again.',
+        variant: 'destructive',
+      })
     } finally { setSaving(false) }
   }
 
@@ -140,11 +155,15 @@ export default function ContributionDetail() {
     return matchesFilter && matchesSearch
   })
 
-  if (loading) return <div className="p-20 text-center"><Loader2 className="animate-spin mx-auto h-8 w-8 text-primary" /></div>
+  if (loading) return (
+    <div className="py-4">
+      <DashboardSkeleton message="Loading member payments" cards={2} rows={4} />
+    </div>
+  )
   if (loadError) return (
     <div className="p-8 text-center space-y-4">
       <p className="text-sm text-destructive">{loadError}</p>
-      <Button variant="outline" onClick={loadData}>Retry</Button>
+      <Button variant="outline" onClick={() => loadData()} className="hover:bg-background hover:text-foreground active:bg-background active:text-foreground">Retry</Button>
     </div>
   )
 
@@ -154,7 +173,7 @@ export default function ContributionDetail() {
         <img src="/uploads/pinter.jpg" alt="" aria-hidden="true" className="absolute inset-0 -z-20 size-full object-cover object-[center_42%]" />
         <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#034632]/95 via-[#006044]/85 to-[#08764F]/75" />
         <div className="mx-auto flex w-full max-w-[760px] items-center gap-3 px-4 py-4 sm:px-6 sm:py-5">
-          <Link href="/dashboard/contributions" aria-label="Back to contributions" className="grid size-12 shrink-0 place-items-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+          <Link href="/dashboard/contributions" aria-label="Back to contributions" className="grid size-12 shrink-0 place-items-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/10 hover:text-white active:bg-white/10 active:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
             <ArrowLeft aria-hidden="true" className="size-5" />
           </Link>
           <div className="min-w-0 flex-1">
@@ -164,12 +183,12 @@ export default function ContributionDetail() {
           </div>
           {canEdit && !event?.locked && (
             isEditingMode ? (
-              <Button onClick={handleGlobalSave} disabled={saving} className="h-12 shrink-0 rounded-full bg-white px-4 font-bold text-[#08764F] shadow-sm hover:bg-[#EAF4ED] sm:px-5">
+              <Button onClick={handleGlobalSave} disabled={saving} className="h-12 shrink-0 rounded-full bg-white px-4 font-bold text-[#08764F] shadow-sm hover:bg-white hover:text-[#08764F] active:bg-white active:text-[#08764F] sm:px-5">
                 {saving ? <Loader2 aria-hidden="true" className="mr-2 size-5 animate-spin" /> : <Wallet aria-hidden="true" className="mr-2 size-5" />}
                 {saving ? 'Saving...' : 'Save'}
               </Button>
             ) : (
-              <Button onClick={() => setIsEditingMode(true)} className="h-12 shrink-0 rounded-full bg-white px-4 font-bold text-[#08764F] shadow-sm hover:bg-[#EAF4ED] sm:px-5">
+              <Button onClick={() => setIsEditingMode(true)} className="h-12 shrink-0 rounded-full bg-white px-4 font-bold text-[#08764F] shadow-sm hover:bg-white hover:text-[#08764F] active:bg-white active:text-[#08764F] sm:px-5">
                 <Pencil aria-hidden="true" className="mr-2 size-5" />
                 Edit
               </Button>
@@ -225,20 +244,21 @@ export default function ContributionDetail() {
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-[#547888]" />
-              <Input value={memberSearch} onChange={e => setMemberSearch(e.target.value)} aria-label="Search contribution members" placeholder="Search by name, phone, or type..." className="h-[50px] rounded-full border-[#D8E9E7] bg-white pl-12 text-sm placeholder:text-[#7D9BA9] focus-visible:border-[#16845A] focus-visible:ring-[#16845A]/25" />
+              <Input value={memberSearch} onChange={e => setMemberSearch(e.target.value)} aria-label="Search contribution members" placeholder="Search by name, phone, or type..." style={{ backgroundColor: '#FFFFFF' }} className="h-[50px] rounded-full border-[#D8E9E7] bg-white pl-12 text-sm placeholder:text-[#7D9BA9] focus-visible:border-[#16845A] focus-visible:ring-[#16845A]/25" />
             </div>
-            <div className="relative shrink-0">
+            <div className="relative shrink-0 rounded-full bg-white p-1 shadow-sm">
               <Button
                 type="button"
                 variant="outline"
                 aria-expanded={filterMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => setFilterMenuOpen(open => !open)}
-                className="h-[50px] gap-2 rounded-full border-[#DDEBE5] bg-white px-3.5 font-bold text-[#17694A] shadow-sm hover:bg-[#F4FAF6] sm:px-5"
+                style={{ backgroundColor: '#08784F', color: '#FFFFFF' }}
+                className="h-[42px] gap-2 rounded-full border-transparent px-3.5 font-bold shadow-none hover:bg-[#08784F] hover:text-white active:bg-[#08784F] active:text-white sm:px-5"
               >
-                <Filter aria-hidden="true" className="size-5" />
+                <Filter aria-hidden="true" className="size-5 text-white" />
                 <span>Filter</span>
-                <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${filterMenuOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown aria-hidden="true" className={`size-4 text-white transition-transform ${filterMenuOpen ? 'rotate-180' : ''}`} />
               </Button>
               {filterMenuOpen && (
                 <div role="menu" aria-label="Payment status filters" className="absolute right-0 top-full z-20 mt-2 w-44 rounded-xl border border-[#DDEBE5] bg-white p-1.5 shadow-lg">
@@ -251,7 +271,7 @@ export default function ContributionDetail() {
                         setFilter(option)
                         setFilterMenuOpen(false)
                       }}
-                      className={`flex min-h-10 w-full items-center justify-between rounded-lg px-3 text-left text-sm font-semibold capitalize ${filter === option ? 'bg-[#E4F3E8] text-[#08764F]' : 'text-[#49675C] hover:bg-[#F4F8F5]'}`}
+                      className={`flex min-h-10 w-full items-center justify-between rounded-lg px-3 text-left text-sm font-semibold capitalize ${filter === option ? 'bg-[#E4F3E8] text-[#08764F] hover:bg-[#E4F3E8] hover:text-[#08764F] active:bg-[#E4F3E8] active:text-[#08764F]' : 'bg-white text-[#49675C] hover:bg-white hover:text-[#49675C] active:bg-white active:text-[#49675C]'}`}
                     >
                       {option === 'all' ? 'All members' : option}
                       {filter === option && <CircleCheck aria-hidden="true" className="size-4" />}
@@ -265,10 +285,10 @@ export default function ContributionDetail() {
           <Tabs value={filter} onValueChange={(val) => {
             if (val === 'all' || val === 'paid' || val === 'pending') setFilter(val)
           }} className="w-full">
-            <TabsList className="grid h-11 w-full max-w-none grid-cols-3 rounded-full bg-[#DFEFEB] p-1">
-              <TabsTrigger value="all" className="rounded-full text-xs font-semibold text-[#17694A] data-[state=active]:bg-[#08764F] data-[state=active]:text-white data-[state=active]:shadow-sm">All ({members.length})</TabsTrigger>
-              <TabsTrigger value="paid" className="rounded-full text-xs font-semibold text-[#17694A] data-[state=active]:bg-[#08764F] data-[state=active]:text-white data-[state=active]:shadow-sm">Paid ({members.filter(member => statusMap[member.id] === true).length})</TabsTrigger>
-              <TabsTrigger value="pending" className="rounded-full text-xs font-semibold text-[#17694A] data-[state=active]:bg-[#08764F] data-[state=active]:text-white data-[state=active]:shadow-sm">Pending ({members.filter(member => statusMap[member.id] === false).length})</TabsTrigger>
+            <TabsList className="grid h-11 w-full max-w-none grid-cols-3 rounded-full border border-[#E5EEE7] bg-white p-1">
+              <TabsTrigger value="all" style={filter === 'all' ? { backgroundColor: '#08784F', color: '#FFFFFF' } : { backgroundColor: '#FFFFFF', color: '#173D2F' }} className="rounded-full text-xs font-semibold data-[state=active]:shadow-sm">All ({members.length})</TabsTrigger>
+              <TabsTrigger value="paid" style={filter === 'paid' ? { backgroundColor: '#08784F', color: '#FFFFFF' } : { backgroundColor: '#FFFFFF', color: '#173D2F' }} className="rounded-full text-xs font-semibold data-[state=active]:shadow-sm">Paid ({members.filter(member => statusMap[member.id] === true).length})</TabsTrigger>
+              <TabsTrigger value="pending" style={filter === 'pending' ? { backgroundColor: '#08784F', color: '#FFFFFF' } : { backgroundColor: '#FFFFFF', color: '#173D2F' }} className="rounded-full text-xs font-semibold data-[state=active]:shadow-sm">Pending ({members.filter(member => statusMap[member.id] === false).length})</TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -280,7 +300,7 @@ export default function ContributionDetail() {
               const canChangePayment = isEditingMode && canEdit && !event?.locked
 
               return (
-                <article key={m.id} className={`grid grid-cols-[minmax(0,1fr)_76px_70px] items-center gap-1 rounded-2xl border bg-white px-2 py-2 shadow-[0_3px_12px_rgba(23,61,47,.035)] transition-colors min-[390px]:grid-cols-[minmax(0,1fr)_92px_78px] min-[390px]:gap-1.5 min-[390px]:px-2.5 sm:grid-cols-[minmax(0,1fr)_170px_120px] sm:gap-0 sm:px-4 sm:py-2.5 ${isChecked ? 'border-[#D7EDE2]' : 'border-[#DFEAE2]'}`}>
+                <article key={m.id} className={`grid grid-cols-[minmax(0,1fr)_76px_86px] items-center gap-1 rounded-2xl border bg-white px-2 py-2 shadow-[0_3px_12px_rgba(23,61,47,.035)] transition-colors min-[390px]:grid-cols-[minmax(0,1fr)_92px_96px] min-[390px]:gap-1.5 min-[390px]:px-2.5 sm:grid-cols-[minmax(0,1fr)_170px_132px] sm:gap-0 sm:px-4 sm:py-2.5 ${isChecked ? 'border-[#D7EDE2]' : 'border-[#DFEAE2]'}`}>
                   <div className="flex min-w-0 items-center gap-1.5 sm:gap-3 sm:pr-4">
                     <div aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[#17694A] text-xs font-extrabold text-white min-[390px]:size-9 sm:size-11 sm:text-sm">{index + 1}</div>
                     <div className="min-w-0 flex-1">
@@ -319,7 +339,7 @@ export default function ContributionDetail() {
                       aria-pressed={isChecked}
                       disabled={!canChangePayment || !hasAmount}
                       onClick={() => setStatusMap(prev => ({ ...prev, [m.id]: !prev[m.id] }))}
-                      className={`flex h-8 min-w-0 w-full items-center justify-center gap-1 rounded-full px-1 text-[9px] font-bold normal-case tracking-normal transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-1 min-[390px]:gap-1.5 min-[390px]:px-1.5 min-[390px]:text-[10px] sm:h-10 sm:gap-2 sm:px-2 sm:text-xs ${isChecked ? 'bg-[#E2F4ED] text-[#08764F]' : 'bg-[#FFF2D9] text-[#B76B00]'} ${canChangePayment && hasAmount ? 'cursor-pointer hover:brightness-[.98]' : 'cursor-not-allowed opacity-90'}`}
+                      className={`flex h-8 min-w-[80px] w-full items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 text-[9px] font-bold normal-case tracking-normal transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-1 min-[390px]:h-9 min-[390px]:gap-1.5 min-[390px]:px-2.5 min-[390px]:text-[10px] sm:h-10 sm:gap-2 sm:px-3 sm:text-xs ${isChecked ? 'bg-[#E2F4ED] text-[#08764F] hover:bg-[#E2F4ED] hover:text-[#08764F] active:bg-[#E2F4ED] active:text-[#08764F]' : 'bg-[#FFF2D9] text-[#B76B00] hover:bg-[#FFF2D9] hover:text-[#B76B00] active:bg-[#FFF2D9] active:text-[#B76B00]'} ${canChangePayment && hasAmount ? 'cursor-pointer' : 'cursor-not-allowed opacity-90'}`}
                       title={hasAmount ? (isChecked ? 'Mark as pending' : 'Mark as paid') : 'Enter a positive amount first'}
                     >
                       {isChecked ? <CircleCheck aria-hidden="true" className="size-3.5 shrink-0 fill-[#08764F] text-white min-[390px]:size-4 sm:size-5" /> : <Clock3 aria-hidden="true" className="size-3.5 shrink-0 min-[390px]:size-4 sm:size-5" />}

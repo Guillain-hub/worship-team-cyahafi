@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button"
 import { CalendarDays, ChevronLeft, Clock, MapPin, Save, Search, Users, Check, X } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/components/auth-provider"
+import { useToast } from "@/hooks/use-toast"
+import { ConfirmActionDialog } from "@/components/ui/confirm-action-dialog"
+import { DashboardSkeleton } from "@/components/ui/dashboard-skeleton"
 
 // Updated type to include Excused
 type AttendanceStatus = "Present" | "Absent" | "Excused"
@@ -56,6 +59,7 @@ function computeAttendanceLock(activity: any) {
 export default function AttendancePage() {
   const { activityId } = useParams<{ activityId: string }>()
   const { user } = useAuth()
+  const { toast } = useToast()
 
   const [activity, setActivity] = useState<any>(null)
   const [members, setMembers] = useState<any[]>([])
@@ -70,6 +74,8 @@ export default function AttendancePage() {
   const [assignedLeaderId, setAssignedLeaderId] = useState<string | null>(null)
   const [accessAllowed, setAccessAllowed] = useState<boolean>(true)
   const [memberSearch, setMemberSearch] = useState("")
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [initialLoading, setInitialLoading] = useState(true)
 
   // 🔹 LOAD DATA (Correctly handling the new Role object from API)
   useEffect(() => {
@@ -127,6 +133,8 @@ export default function AttendancePage() {
         }
       } catch (e) {
         console.error("Failed to load attendance page", e)
+      } finally {
+        setInitialLoading(false)
       }
     }
     load()
@@ -140,7 +148,7 @@ export default function AttendancePage() {
       return
     }
 
-    const role = typeof user.role === 'object' ? user.role.name : user.role
+    const role = typeof user.role === 'object' && user.role ? user.role.name : user.role
 
     if (role === 'Admin') {
       setAccessAllowed(true)
@@ -176,14 +184,18 @@ export default function AttendancePage() {
     // Safety check for user role object vs string
     const userRole: any = typeof user?.role === 'object' && user?.role ? user.role.name : user?.role
     if (!user || !["Admin", "Leader"].includes(userRole)) {
-      return alert("Not allowed")
+      toast({ title: "Not allowed", description: "You don't have permission to save attendance.", variant: "destructive" })
+      return
     }
-    if (!accessAllowed) return alert('You are not allowed to save attendance for this activity')
+    if (!accessAllowed) {
+      toast({ title: "Not allowed", description: "You are not allowed to save attendance for this activity.", variant: "destructive" })
+      return
+    }
 
     // 🔐 Enforce lock check before saving (MANDATORY - never trust client state)
     const { locked, reason } = computeAttendanceLock(activity)
     if (locked) {
-      alert(reason || 'Attendance is locked')
+      toast({ title: "Attendance is locked", description: reason || "Attendance can no longer be changed.", variant: "destructive" })
       return
     }
 
@@ -202,16 +214,21 @@ export default function AttendancePage() {
 
       const json = await res.json()
       if (!res.ok) {
-        alert(json.error || "Failed to save attendance")
+        toast({ title: "Unable to save attendance", description: json.error || "Please try again.", variant: "destructive" })
         return
       }
 
       setHasSavedAttendance(true)
       setIsEditing(false)
       window.dispatchEvent(new Event("attendance:changed"))
-      alert("Attendance saved")
+      toast({
+        title: hasSavedAttendance ? "Attendance updated successfully" : "Attendance saved successfully",
+        description: "Attendance records have been saved.",
+        variant: "success",
+        duration: 3500,
+      })
     } catch (e) {
-      alert("Network error")
+      toast({ title: "Unable to save attendance", description: "A network error occurred.", variant: "destructive" })
     } finally {
       setLoading(false)
     }
@@ -245,7 +262,10 @@ export default function AttendancePage() {
 
   const toggleEditMode = () => {
     if (isEditing) {
-      if (hasSavedAttendance && changedCount > 0 && !confirm("Discard your attendance changes?")) return
+      if (hasSavedAttendance && changedCount > 0) {
+        setConfirmDiscard(true)
+        return
+      }
       setAttendance(savedAttendance)
       setIsEditing(false)
       return
@@ -258,6 +278,15 @@ export default function AttendancePage() {
       setAttendance(Object.fromEntries(members.map((member) => [member.id, "Present"])) as Record<string, AttendanceStatus>)
     }
   }
+
+  if (initialLoading) {
+    return (
+      <div className="py-4">
+        <DashboardSkeleton message="Loading attendance" cards={4} rows={4} />
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto min-h-[calc(100vh-7rem)] max-w-5xl pb-[calc(11rem+env(safe-area-inset-bottom))] text-[#0F2A1E]">
       <header className="relative isolate -mx-3 mb-3 overflow-hidden rounded-b-[30px] bg-gradient-to-br from-[#064B35] via-[#08734B] to-[#0A4E38] px-5 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white shadow-[0_12px_28px_rgba(5,84,59,.16)] sm:-mx-4 sm:mb-5 sm:px-7">
@@ -383,6 +412,18 @@ export default function AttendancePage() {
       {!isEditing && hasSavedAttendance && (
         <p className="py-2 text-center text-xs text-[#5F6F66]">Attendance is in view mode. Select Edit to make changes.</p>
       )}
+        <ConfirmActionDialog
+          open={confirmDiscard}
+          onOpenChange={setConfirmDiscard}
+          title="Discard attendance changes?"
+          description="Your unsaved attendance changes will be discarded."
+          confirmLabel="Discard changes"
+          onConfirm={() => {
+            setAttendance(savedAttendance)
+            setIsEditing(false)
+            setConfirmDiscard(false)
+          }}
+        />
       </div>
       {canManageAttendance && isEditing && (
         <div className="fixed inset-x-0 bottom-[calc(5.2rem+env(safe-area-inset-bottom))] z-40 mx-auto w-full max-w-[480px] px-4">

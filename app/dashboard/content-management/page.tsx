@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
+import { useToast } from '@/hooks/use-toast';
+import { DashboardSkeleton } from '@/components/ui/dashboard-skeleton';
 
 interface GalleryItem {
   id: number;
@@ -38,10 +40,12 @@ interface AboutImage {
 export default function ContentManagement() {
   const router = useRouter();
   const { user, loading } = useAuth();
+  const { toast } = useToast();
   const [isDark, setIsDark] = useState(true);
   const [activeTab, setActiveTab] = useState('gallery');
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [galleryItems, setGalleryItems] = useState<GalleryItem[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
@@ -154,6 +158,7 @@ export default function ContentManagement() {
       console.error('Failed to load data:', err);
     } finally {
       setIsLoading(false);
+      setIsInitialLoading(false);
     }
   };
 
@@ -193,7 +198,7 @@ export default function ContentManagement() {
       const heroDesc = (document.querySelector('#hero-description') as HTMLTextAreaElement)?.value;
 
       if (!heroTitle || !heroDesc) {
-        alert('Please fill in all fields');
+        toast({ title: 'Required fields missing', description: 'Fill in the hero title and description.', variant: 'destructive' });
         setIsSaving(false);
         return;
       }
@@ -215,13 +220,14 @@ export default function ContentManagement() {
       if (res.ok) {
         const saved = await res.json();
         setLandingContent(saved);
-        alert('Hero content saved successfully!');
+        toast({ title: 'Hero content saved', description: 'The landing page hero was updated successfully.', variant: 'success', duration: 3500 });
       } else {
-        alert('Failed to save. Please try again.');
+        const result = await res.json().catch(() => ({}));
+        throw new Error(result.error || 'Failed to save hero content.');
       }
     } catch (err) {
       console.error('Save error:', err);
-      alert('Failed to save hero content: ' + err);
+      toast({ title: 'Unable to save hero content', description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setIsSaving(false);
     }
@@ -234,7 +240,7 @@ export default function ContentManagement() {
       const aboutText = (document.querySelector('#about-content') as HTMLTextAreaElement)?.value;
 
       if (!aboutTitle || !aboutText) {
-        alert('Please fill in all fields');
+        toast({ title: 'Required fields missing', description: 'Fill in the about title and content.', variant: 'destructive' });
         setIsSaving(false);
         return;
       }
@@ -256,13 +262,14 @@ export default function ContentManagement() {
       if (res.ok) {
         const saved = await res.json();
         setLandingContent(saved);
-        alert('About content saved successfully!');
+        toast({ title: 'About content saved', description: 'The landing page about section was updated successfully.', variant: 'success', duration: 3500 });
       } else {
-        alert('Failed to save. Please try again.');
+        const result = await res.json().catch(() => ({}));
+        throw new Error(result.error || 'Failed to save about content.');
       }
     } catch (err) {
       console.error('Save error:', err);
-      alert('Failed to save about content: ' + err);
+      toast({ title: 'Unable to save about content', description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setIsSaving(false);
     }
@@ -271,12 +278,12 @@ export default function ContentManagement() {
   const addGalleryItem = async () => {
     if (galleryItemType === 'image') {
       if (!uploadFile) {
-        alert('Please select an image file');
+        toast({ title: 'Select an image', description: 'Choose an image file before uploading.', variant: 'destructive' });
         return;
       }
     } else {
       if (!galleryVideoUrl) {
-        alert('Please enter a video URL');
+        toast({ title: 'Video URL required', description: 'Enter a video URL before adding it.', variant: 'destructive' });
         return;
       }
     }
@@ -301,9 +308,10 @@ export default function ContentManagement() {
           setShowGalleryModal(false);
           setGalleryCaption('');
           setUploadFile(null);
-          alert('Image added successfully!');
+          toast({ title: 'Gallery image added', description: 'The image was added successfully.', variant: 'success', duration: 3500 });
         } else {
-          alert('Failed to upload image');
+          const result = await res.json().catch(() => ({}));
+          throw new Error(result.error || 'Failed to upload image.');
         }
       } else {
         // Handle video URL
@@ -328,97 +336,106 @@ export default function ContentManagement() {
           setGalleryCaption('');
           setGalleryVideoUrl('');
           setGalleryItemType('image');
-          alert('Video added successfully!');
+          toast({ title: 'Gallery video added', description: 'The video was added successfully.', variant: 'success', duration: 3500 });
         } else {
-          alert('Failed to add video');
+          const result = await res.json().catch(() => ({}));
+          throw new Error(result.error || 'Failed to add video.');
         }
       }
     } catch (err) {
       console.error('Upload error:', err);
-      alert('Failed to add item');
+      toast({ title: 'Unable to add gallery item', description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setIsLoading(false);
     }
   };
 
   const addEvent = async () => {
-    if (eventForm.title && eventForm.date && eventForm.location) {
-      setIsLoading(true);
-      try {
-        const newEvent: Event = {
-          id: Date.now(),
-          title: eventForm.title,
-          date: eventForm.date,
-          location: eventForm.location,
-          image: 'https://via.placeholder.com/400',
-        };
+    if (!eventForm.title || !eventForm.date || !eventForm.location) {
+      toast({ title: 'Event details required', description: 'Enter the title, date, and location.', variant: 'destructive' });
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const newEvent: Event = {
+        id: Date.now(),
+        title: eventForm.title,
+        date: eventForm.date,
+        location: eventForm.location,
+        image: 'https://via.placeholder.com/400',
+      };
 
-        const updatedContent = {
-          ...landingContent,
-          events: [...landingContent.events, newEvent],
-        };
+      const updatedContent = {
+        ...landingContent,
+        events: [...landingContent.events, newEvent],
+      };
 
-        const res = await fetch('/api/landing-content', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatedContent),
-        });
+      const res = await fetch('/api/landing-content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedContent),
+      });
 
-        if (res.ok) {
-          setLandingContent(updatedContent);
-          setEvents(updatedContent.events);
-          setShowEventModal(false);
-          setEventForm({ title: '', date: '', location: '' });
-        } else {
-          alert('Failed to add event');
-        }
-      } catch (err) {
-        console.error('Add event error:', err);
-        alert('Failed to add event');
-      } finally {
-        setIsLoading(false);
+      if (res.ok) {
+        setLandingContent(updatedContent);
+        setEvents(updatedContent.events);
+        setShowEventModal(false);
+        setEventForm({ title: '', date: '', location: '' });
+        toast({ title: 'Event added', description: 'The landing page event was added successfully.', variant: 'success', duration: 3500 });
+      } else {
+        const result = await res.json().catch(() => ({}));
+        throw new Error(result.error || 'Failed to add event.');
       }
+    } catch (err) {
+      console.error('Add event error:', err);
+      toast({ title: 'Unable to add event', description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
+    } finally {
+      setIsLoading(false);
     }
   };
 
   const addUpcomingEvent = async () => {
-    if (upcomingForm.title && upcomingForm.date && upcomingForm.location) {
-      setIsLoading(true);
-      try {
-        const newEvent: Event = {
-          id: Date.now(),
-          title: upcomingForm.title,
-          date: upcomingForm.date,
-          location: upcomingForm.location,
-          image: upcomingForm.image || 'https://via.placeholder.com/400',
-        };
+    if (!upcomingForm.title || !upcomingForm.date || !upcomingForm.location) {
+      toast({ title: 'Event details required', description: 'Enter the title, date, and location.', variant: 'destructive' });
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const newEvent: Event = {
+        id: Date.now(),
+        title: upcomingForm.title,
+        date: upcomingForm.date,
+        location: upcomingForm.location,
+        image: upcomingForm.image || 'https://via.placeholder.com/400',
+      };
 
-        const updatedContent = {
-          ...landingContent,
-          upcomingEvents: [...landingContent.upcomingEvents, newEvent],
-        };
+      const updatedContent = {
+        ...landingContent,
+        upcomingEvents: [...landingContent.upcomingEvents, newEvent],
+      };
 
-        const res = await fetch('/api/landing-content', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatedContent),
-        });
+      const res = await fetch('/api/landing-content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedContent),
+      });
 
-        if (res.ok) {
-          setLandingContent(updatedContent);
-          setShowUpcomingModal(false);
-          setUpcomingForm({ title: '', date: '', location: '', image: '' });
-          setUpcomingImageFile(null);
-          setUpcomingImagePreview('');
-        } else {
-          alert('Failed to add upcoming event');
-        }
-      } catch (err) {
-        console.error('Add upcoming event error:', err);
-        alert('Failed to add upcoming event');
-      } finally {
-        setIsLoading(false);
+      if (res.ok) {
+        setLandingContent(updatedContent);
+        setShowUpcomingModal(false);
+        setUpcomingForm({ title: '', date: '', location: '', image: '' });
+        setUpcomingImageFile(null);
+        setUpcomingImagePreview('');
+        toast({ title: 'Upcoming event added', description: 'The upcoming event was added successfully.', variant: 'success', duration: 3500 });
+      } else {
+        const result = await res.json().catch(() => ({}));
+        throw new Error(result.error || 'Failed to add upcoming event.');
       }
+    } catch (err) {
+      console.error('Add upcoming event error:', err);
+      toast({ title: 'Unable to add upcoming event', description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -439,9 +456,11 @@ export default function ContentManagement() {
           body: JSON.stringify({ itemId: deleteTarget.id }),
         });
 
-        if (res.ok) {
-          setGalleryItems(galleryItems.filter(item => item.id !== deleteTarget.id));
+        if (!res.ok) {
+          const result = await res.json().catch(() => ({}));
+          throw new Error(result.error || 'Failed to delete gallery item.');
         }
+        setGalleryItems(galleryItems.filter(item => item.id !== deleteTarget.id));
       } else if (deleteTarget.type === 'event') {
         // Update events in landing content
         const updatedContent = {
@@ -454,10 +473,12 @@ export default function ContentManagement() {
           body: JSON.stringify(updatedContent),
         });
 
-        if (res.ok) {
-          setLandingContent(updatedContent);
-          setEvents(updatedContent.events);
+        if (!res.ok) {
+          const result = await res.json().catch(() => ({}));
+          throw new Error(result.error || 'Failed to delete event.');
         }
+        setLandingContent(updatedContent);
+        setEvents(updatedContent.events);
       } else if (deleteTarget.type === 'upcoming') {
         // Update upcoming events in landing content
         const updatedContent = {
@@ -470,9 +491,11 @@ export default function ContentManagement() {
           body: JSON.stringify(updatedContent),
         });
 
-        if (res.ok) {
-          setLandingContent(updatedContent);
+        if (!res.ok) {
+          const result = await res.json().catch(() => ({}));
+          throw new Error(result.error || 'Failed to delete upcoming event.');
         }
+        setLandingContent(updatedContent);
       } else if (deleteTarget.type === 'about-image') {
         const res = await fetch('/api/about-images', {
           method: 'DELETE',
@@ -480,15 +503,18 @@ export default function ContentManagement() {
           body: JSON.stringify({ itemId: deleteTarget.id }),
         });
 
-        if (res.ok) {
-          setAboutImages(aboutImages.filter(item => item.id !== deleteTarget.id));
+        if (!res.ok) {
+          const result = await res.json().catch(() => ({}));
+          throw new Error(result.error || 'Failed to delete about image.');
         }
+        setAboutImages(aboutImages.filter(item => item.id !== deleteTarget.id));
       }
       setShowDeleteModal(false);
       setDeleteTarget(null);
+      toast({ title: 'Item deleted', description: 'The selected content was deleted successfully.', variant: 'success', duration: 3500 });
     } catch (err) {
       console.error('Delete error:', err);
-      alert('Failed to delete item');
+      toast({ title: 'Unable to delete item', description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setIsLoading(false);
     }
@@ -496,7 +522,7 @@ export default function ContentManagement() {
 
   const addAboutImage = async () => {
     if (!aboutImageFile) {
-      alert('Please select a file');
+      toast({ title: 'Select a file', description: 'Choose a photo before uploading.', variant: 'destructive' });
       return;
     }
 
@@ -517,12 +543,14 @@ export default function ContentManagement() {
         setShowAboutImageModal(false);
         setAboutImageCaption('');
         setAboutImageFile(null);
+        toast({ title: 'About photo added', description: 'The photo was uploaded successfully.', variant: 'success', duration: 3500 });
       } else {
-        alert('Failed to upload file');
+        const result = await res.json().catch(() => ({}));
+        throw new Error(result.error || 'Failed to upload photo.');
       }
     } catch (err) {
       console.error('Upload error:', err);
-      alert('Failed to upload file');
+      toast({ title: 'Unable to upload photo', description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setIsLoading(false);
     }
@@ -537,19 +565,8 @@ export default function ContentManagement() {
 
   return (
     <div className="w-full min-h-screen dark:bg-[#0a0612] overflow-x-hidden">
-      {!isAuthorized || loading ? (
-        <div className="flex items-center justify-center min-h-screen">
-          <div className="text-center">
-            <div className="inline-block px-6 py-3 rounded-full bg-purple-100 dark:bg-purple-900/20 mb-4">
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-purple-600 mx-auto">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 16 14"></polyline>
-              </svg>
-            </div>
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Loading...</h2>
-            <p className="text-gray-600 dark:text-purple-200/60">Verifying access permissions</p>
-          </div>
-        </div>
+      {!isAuthorized || loading || isInitialLoading ? (
+        <DashboardSkeleton message="Loading content studio" cards={3} rows={4} className="mx-auto max-w-5xl p-5" />
       ) : (
         <>
       {/* Navigation */}

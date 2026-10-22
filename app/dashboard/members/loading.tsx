@@ -1,3 +1,5 @@
+import { MembersLoading } from "@/components/ui/members-loading"
+
 export default function Loading() {
-  return null
+  return <MembersLoading />
 }

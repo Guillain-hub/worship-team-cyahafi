@@ -1,12 +1,15 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Loader2 } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import DashboardOverview from "@/components/dashboard-overview"
+import { ConfirmActionDialog } from "@/components/ui/confirm-action-dialog"
+import { DashboardSkeleton } from "@/components/ui/dashboard-skeleton"
+import { useToast } from "@/hooks/use-toast"
 
 export default function DashboardPage() {
   const { user } = useAuth()
+  const { toast } = useToast()
   const roleName =
     typeof user?.role === "object" && user.role ? user.role.name : user?.role
   const [isLoading, setIsLoading] = useState(true)
@@ -18,6 +21,7 @@ export default function DashboardPage() {
   const [announcementsList, setAnnouncementsList] = useState<any[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingContent, setEditingContent] = useState("")
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
 
   useEffect(() => {
     async function init() {
@@ -33,11 +37,16 @@ export default function DashboardPage() {
         const activitiesData = aRes.activities || []
 
         const normalizedActivities = activitiesData.map((activity: any) => {
-          if (!activity?.date) return { ...activity, date: null }
-          const date = new Date(activity.date)
+          const date = activity?.date ? new Date(activity.date) : null
+          const present = Number(activity?.attendanceCount) || 0
+          const excused = Number(activity?.excusedCount) || 0
           return {
             ...activity,
-            date: new Date(date.getFullYear(), date.getMonth(), date.getDate()),
+            date: date ? new Date(date.getFullYear(), date.getMonth(), date.getDate()) : null,
+            attendedNbr: present,
+            excusedNbr: excused,
+            missedNbr: Math.max(0, membersData.length - present - excused),
+            attendanceSaved: Boolean(activity?.attendanceSaved),
           }
         })
 
@@ -56,44 +65,7 @@ export default function DashboardPage() {
           0,
         )
         setNetBalance(totalContributions - totalExpenses)
-
-        const activitiesWithAttendance = await Promise.all(
-          normalizedActivities.map(async (activity: any) => {
-            try {
-              const response = await fetch(
-                `/api/activities/${activity.id}/attendance`,
-              )
-              const json = await response.json()
-              const attendance = json.attendance || []
-              const present = attendance.filter((record: any) =>
-                String(record.status).toLowerCase().startsWith("p"),
-              ).length
-              const excused = attendance.filter((record: any) =>
-                String(record.status).toLowerCase().startsWith("e"),
-              ).length
-              activity.attendedNbr = present
-              activity.excusedNbr = excused
-              activity.missedNbr = Math.max(
-                0,
-                membersData.length - present - excused,
-              )
-              activity.attendanceSaved = attendance.length > 0
-            } catch (error) {
-              console.error(
-                `Unable to load attendance for activity ${activity.id}.`,
-                error,
-              )
-              activity.attendedNbr = activity.attendedNbr || 0
-              activity.missedNbr = Math.max(
-                0,
-                membersData.length - (activity.attendedNbr || 0),
-              )
-              activity.attendanceSaved = !!activity.attendanceSaved
-            }
-            return activity
-          }),
-        )
-        setActivities(activitiesWithAttendance)
+        setIsLoading(false)
 
         if (membersData.length > 0 && normalizedActivities.length > 0) {
           const attendanceRates = normalizedActivities.map((activity: any) => {
@@ -179,28 +151,49 @@ export default function DashboardPage() {
           ...previous,
         ])
         setAnnouncement("")
+        toast({
+          title: "Broadcast published",
+          description: "Your announcement was shared successfully.",
+          variant: "success",
+          duration: 3500,
+        })
       }
     } catch (error) {
       console.error("Unable to publish announcement.", error)
+      toast({
+        title: "Unable to publish broadcast",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      })
     }
   }
 
   const handleDeleteAnnouncement = async (id: string) => {
-    if (!window.confirm("Delete this broadcast?")) return
     try {
       const response = await fetch(`/api/announcements/${id}`, {
         method: "DELETE",
       })
       const json = await response.json()
       if (!response.ok) {
-        window.alert(json.error || "Failed to delete")
-        return
+        throw new Error(json.error || "Failed to delete broadcast.")
       }
       setAnnouncementsList((previous) =>
         previous.filter((item) => String(item.id) !== String(id)),
       )
+      setPendingDeleteId(null)
+      toast({
+        title: "Broadcast deleted",
+        description: "The announcement was deleted successfully.",
+        variant: "success",
+        duration: 3500,
+      })
     } catch (error) {
       console.error("Unable to delete announcement.", error)
+      toast({
+        title: "Unable to delete broadcast",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      })
     }
   }
 
@@ -216,7 +209,11 @@ export default function DashboardPage() {
 
   const saveEdit = async (id: string) => {
     if (!editingContent.trim()) {
-      window.alert("Content required")
+      toast({
+        title: "Announcement content required",
+        description: "Enter announcement content before saving.",
+        variant: "destructive",
+      })
       return
     }
     try {
@@ -227,8 +224,7 @@ export default function DashboardPage() {
       })
       const json = await response.json()
       if (!response.ok) {
-        window.alert(json.error || "Failed to update")
-        return
+        throw new Error(json.error || "Failed to update announcement.")
       }
       setAnnouncementsList((previous) =>
         previous.map((item) =>
@@ -236,41 +232,64 @@ export default function DashboardPage() {
         ),
       )
       cancelEdit()
+      toast({
+        title: "Broadcast updated",
+        description: "Your announcement changes were saved.",
+        variant: "success",
+        duration: 3500,
+      })
     } catch (error) {
       console.error("Unable to update announcement.", error)
+      toast({
+        title: "Unable to update broadcast",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      })
     }
   }
 
   if (isLoading) {
     return (
-      <div className="flex h-96 w-full items-center justify-center">
-        <Loader2 className="animate-spin text-primary" size={24} />
+      <div className="py-4">
+        <DashboardSkeleton message="Loading dashboard" cards={4} rows={4} />
       </div>
     )
   }
 
   return (
-    <DashboardOverview
-      user={user}
-      roleName={roleName}
-      members={members}
-      activities={activities}
-      upcoming={upcoming}
-      recent={recent}
-      avgAttendance={avgAttendance}
-      netBalance={netBalance}
-      announcements={announcementsList}
-      announcement={announcement}
-      onAnnouncementChange={setAnnouncement}
-      onBroadcast={handleBroadcastMessage}
-      editingId={editingId}
-      editingContent={editingContent}
-      onEditingContentChange={setEditingContent}
-      onStartEdit={startEdit}
-      onCancelEdit={cancelEdit}
-      onSaveEdit={saveEdit}
-      onDelete={handleDeleteAnnouncement}
-      timeAgo={timeAgo}
-    />
+    <>
+      <DashboardOverview
+        user={user}
+        roleName={roleName}
+        members={members}
+        activities={activities}
+        upcoming={upcoming}
+        recent={recent}
+        avgAttendance={avgAttendance}
+        netBalance={netBalance}
+        announcements={announcementsList}
+        announcement={announcement}
+        onAnnouncementChange={setAnnouncement}
+        onBroadcast={handleBroadcastMessage}
+        editingId={editingId}
+        editingContent={editingContent}
+        onEditingContentChange={setEditingContent}
+        onStartEdit={startEdit}
+        onCancelEdit={cancelEdit}
+        onSaveEdit={saveEdit}
+        onDelete={setPendingDeleteId}
+        timeAgo={timeAgo}
+      />
+      <ConfirmActionDialog
+        open={!!pendingDeleteId}
+        onOpenChange={(open) => !open && setPendingDeleteId(null)}
+        title="Delete this broadcast?"
+        description="This announcement will be permanently removed."
+        confirmLabel="Delete broadcast"
+        onConfirm={() => pendingDeleteId
+          ? handleDeleteAnnouncement(pendingDeleteId)
+          : undefined}
+      />
+    </>
   )
 }

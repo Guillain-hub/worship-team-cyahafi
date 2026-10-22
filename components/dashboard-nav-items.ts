@@ -49,14 +49,12 @@ const adminItems: DashboardNavItem[] = [
 ]
 
 export function getDashboardNavItems(userRole?: string | null) {
-  const normalizedRole = typeof userRole === 'object' ? userRole?.name : userRole
-
-  if (normalizedRole === 'Member') {
+  if (userRole !== 'Admin' && userRole !== 'Leader') {
     return [
       {
-        title: "My Profile",
+        title: "Home",
         url: "/dashboard/member",
-        icon: Users,
+        icon: LayoutDashboard,
       },
       {
         title: "Settings",
@@ -66,7 +64,7 @@ export function getDashboardNavItems(userRole?: string | null) {
     ]
   }
 
-  if (normalizedRole === 'Leader') {
+  if (userRole === 'Leader') {
     return [
       items[0],
       items[1],
@@ -76,7 +74,7 @@ export function getDashboardNavItems(userRole?: string | null) {
     ]
   }
 
-  if (normalizedRole === 'Admin') {
+  if (userRole === 'Admin') {
     return [...items.slice(0, 5), ...adminItems, items[5]]
   }
 

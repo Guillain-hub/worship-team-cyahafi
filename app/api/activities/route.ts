@@ -5,20 +5,55 @@ import { getAuthPayload } from '@/lib/auth'
 export async function GET(req: Request) {
   try {
     console.log('GET /api/activities - fetching activities from DB')
-    const activities = await prisma.activity.findMany({
-      select: {
-        id: true,
-        name: true,
-        date: true,
-        time: true,
-        location: true,
-        attendanceBy: true,
-        createdAt: true,
-      },
-      orderBy: { date: 'desc' },
-    })
-    console.log('GET /api/activities - found', activities.length, 'activities')
-    return NextResponse.json({ activities })
+    const [activities, attendanceGroups] = await Promise.all([
+      prisma.activity.findMany({
+        select: {
+          id: true,
+          name: true,
+          date: true,
+          time: true,
+          location: true,
+          attendanceBy: true,
+          createdAt: true,
+        },
+        orderBy: { date: 'desc' },
+      }),
+      prisma.attendance.groupBy({
+        by: ['activityId', 'status'],
+        _count: { _all: true },
+      }),
+    ])
+    const attendanceSummary = new Map<string, {
+      attendanceCount: number
+      excusedCount: number
+      attendanceSaved: boolean
+    }>()
+
+    for (const group of attendanceGroups) {
+      const summary = attendanceSummary.get(group.activityId) || {
+        attendanceCount: 0,
+        excusedCount: 0,
+        attendanceSaved: true,
+      }
+      const status = group.status.toLowerCase()
+      if (status.startsWith('p')) summary.attendanceCount += group._count._all
+      if (status.startsWith('e')) summary.excusedCount += group._count._all
+      attendanceSummary.set(group.activityId, summary)
+    }
+
+    const activitiesWithAttendance = activities.map((activity) => ({
+      ...activity,
+      ...(attendanceSummary.get(activity.id) || {
+        attendanceCount: 0,
+        excusedCount: 0,
+        attendanceSaved: false,
+      }),
+    }))
+    console.log('GET /api/activities - found', activitiesWithAttendance.length, 'activities')
+    return NextResponse.json(
+      { activities: activitiesWithAttendance },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } },
+    )
   } catch (error) {
     console.error('GET /api/activities error:', error)
     const errorMsg = error instanceof Error ? error.message : String(error)

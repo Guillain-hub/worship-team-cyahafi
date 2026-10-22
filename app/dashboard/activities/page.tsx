@@ -55,6 +55,9 @@ import {
 } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { useAuth } from "@/components/auth-provider"
+import { useToast } from "@/hooks/use-toast"
+import { ConfirmActionDialog } from "@/components/ui/confirm-action-dialog"
+import { DashboardSkeleton } from "@/components/ui/dashboard-skeleton"
 
 type Activity = {
   id: string
@@ -66,10 +69,12 @@ type Activity = {
   attendanceCount?: number
   missedCount?: number
   excusedCount?: number
+  attendanceSaved?: boolean
 }
 
 export default function ActivitiesPage() {
   const { user, logout } = useAuth()
+  const { toast } = useToast()
   const router = useRouter()
 
   const [activities, setActivities] = useState<Activity[]>([])
@@ -114,6 +119,7 @@ export default function ActivitiesPage() {
   const [assignLeaderError, setAssignLeaderError] = useState("")
 
   const [selectedActivity, setSelectedActivity] = useState<Activity | null>(null)
+  const [pendingDeleteActivity, setPendingDeleteActivity] = useState<Activity | null>(null)
   const [assignedLeader, setAssignedLeader] = useState<string>("")
   const [selectedMembersStatus, setSelectedMembersStatus] = useState<'present' | 'excused' | 'missed' | null>(null)
   const [selectedMembersList, setSelectedMembersList] = useState<string[]>([])
@@ -133,12 +139,12 @@ export default function ActivitiesPage() {
   })
 
   /* ---------------- LOAD DATA ---------------- */
-  const loadData = async () => {
-    setIsLoading(true)
+  const loadData = async (showLoading = true) => {
+    if (showLoading) setIsLoading(true)
     try {
       const [aRes, mRes] = await Promise.all([
-        fetch("/api/activities"),
-        fetch("/api/members"),
+        fetch("/api/activities", { cache: "no-store" }),
+        fetch("/api/members", { cache: "no-store" }),
       ])
 
       console.log('Activities response:', { status: aRes.status, ok: aRes.ok, statusText: aRes.statusText })
@@ -176,56 +182,48 @@ export default function ActivitiesPage() {
       console.log('Parsed activities:', aJson)
       console.log('Parsed members:', mJson)
 
-      let parsedActivities = (aJson.activities || []).map((a: any) => ({
+      const parsedActivities = (aJson.activities || []).map((a: any) => ({
         ...a,
         date: parseLocalDate(a.date),
-        attendanceCount: 0,
+        attendanceCount: Number(a.attendanceCount) || 0,
         attendanceBy: a.attendanceBy || null,
-        missedCount: 0,
-        excusedCount: 0,
+        missedCount: Math.max(0, (mJson.members || []).length - (Number(a.attendanceCount) || 0) - (Number(a.excusedCount) || 0)),
+        excusedCount: Number(a.excusedCount) || 0,
+        attendanceSaved: Boolean(a.attendanceSaved),
       }))
-
-      // Fetch attendance data for each activity
-      parsedActivities = await Promise.all(
-        parsedActivities.map(async (act: Activity) => {
-          try {
-            const res = await fetch(`/api/activities/${act.id}/attendance`)
-            const data = await res.json()
-            const attendance = data.attendance || []
-
-            const present = attendance.filter((r: any) =>
-              String(r.status).toLowerCase().startsWith("p")
-            ).length
-            const excused = attendance.filter((r: any) =>
-              String(r.status).toLowerCase().startsWith("e")
-            ).length
-            const missed = Math.max(0, (mJson.members || []).length - present - excused)
-
-            return {
-              ...act,
-              attendanceCount: present,
-              missedCount: missed,
-              excusedCount: excused,
-            }
-          } catch (e) {
-            console.error(`Failed to fetch attendance for activity ${act.id}:`, e)
-            return act
-          }
-        })
-      )
 
       setActivities(parsedActivities)
       setMembers(mJson.members || [])
+      if (showLoading) setIsLoading(false)
+
       console.log('Activities page loaded successfully')
     } catch (e) {
       console.error('Load data error:', e)
     } finally {
-      setIsLoading(false)
+      if (showLoading) setIsLoading(false)
     }
   }
 
   useEffect(() => {
     loadData()
+  }, [])
+
+  useEffect(() => {
+    const refreshActivities = () => {
+      if (document.visibilityState === "visible") void loadData(false)
+    }
+
+    window.addEventListener("focus", refreshActivities)
+    window.addEventListener("pageshow", refreshActivities)
+    window.addEventListener("attendance:changed", refreshActivities)
+    document.addEventListener("visibilitychange", refreshActivities)
+
+    return () => {
+      window.removeEventListener("focus", refreshActivities)
+      window.removeEventListener("pageshow", refreshActivities)
+      window.removeEventListener("attendance:changed", refreshActivities)
+      document.removeEventListener("visibilitychange", refreshActivities)
+    }
   }, [])
 
   /* Auto-refresh at midnight to move activities to history */
@@ -347,7 +345,13 @@ export default function ActivitiesPage() {
       if (!result?.activity) throw new Error("The server returned an invalid response while creating the activity.")
       setShowCreateDialog(false)
       setCreateForm({ name: "", date: "", time: "", location: "" })
-      await loadData()
+      toast({
+        title: "Activity created successfully",
+        description: "Your activity is ready.",
+        variant: "success",
+        duration: 3500,
+      })
+      await loadData(false)
     } catch (error) {
       console.error("Failed to create activity:", error)
       setCreateError(error instanceof Error ? error.message : "Unable to create the activity. Please try again.")
@@ -360,15 +364,34 @@ export default function ActivitiesPage() {
   const handleEdit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedActivity) return
-    
-    await fetch(`/api/activities/${selectedActivity.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(editForm),
-    })
-    setShowEditDialog(false)
-    setSelectedActivity(null)
-    loadData()
+
+    try {
+      const response = await fetch(`/api/activities/${selectedActivity.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      })
+      const result = await response.json().catch(() => null)
+      if (!response.ok) {
+        throw new Error(result?.error || `Unable to update the activity (${response.status}).`)
+      }
+      setShowEditDialog(false)
+      setSelectedActivity(null)
+      toast({
+        title: "Activity updated successfully",
+        description: "Your changes have been saved.",
+        variant: "success",
+        duration: 3500,
+      })
+      await loadData(false)
+    } catch (error) {
+      console.error("Failed to update activity:", error)
+      toast({
+        title: "Unable to update activity",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      })
+    }
   }
 
   const openEditDialog = (activity: Activity) => {
@@ -402,7 +425,13 @@ export default function ActivitiesPage() {
       setShowAssignDialog(false)
       setAssignedLeader("")
       setSelectedActivity(null)
-      await loadData()
+      toast({
+        title: "Leader assigned successfully",
+        description: "Attendance responsibility has been updated.",
+        variant: "success",
+        duration: 3500,
+      })
+      await loadData(false)
     } catch (error) {
       console.error("Failed to assign attendance leader:", error)
       setAssignLeaderError(error instanceof Error ? error.message : "Unable to assign the leader. Please try again.")
@@ -413,9 +442,28 @@ export default function ActivitiesPage() {
 
   /* ---------------- DELETE ---------------- */
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete activity?")) return
-    await fetch(`/api/activities/${id}`, { method: "DELETE" })
-    loadData()
+    try {
+      const response = await fetch(`/api/activities/${id}`, { method: "DELETE" })
+      const result = await response.json().catch(() => null)
+      if (!response.ok) {
+        throw new Error(result?.error || `Unable to delete the activity (${response.status}).`)
+      }
+      toast({
+        title: "Activity deleted successfully",
+        description: "The activity has been removed.",
+        variant: "success",
+        duration: 3500,
+      })
+      setPendingDeleteActivity(null)
+      await loadData(false)
+    } catch (error) {
+      console.error("Failed to delete activity:", error)
+      toast({
+        title: "Unable to delete activity",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      })
+    }
   }
 
   const renderActivityCards = (activityList: Activity[], isHistory: boolean) => (
@@ -487,7 +535,7 @@ export default function ActivitiesPage() {
                 <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${act.name}`} className="size-10 rounded-xl text-[#17694A] hover:bg-[#E4F4E9]" onClick={() => openEditDialog(act)}>
                   <Pencil aria-hidden="true" className="size-4" />
                 </Button>
-                <Button type="button" variant="ghost" size="icon" aria-label={`Delete ${act.name}`} className="size-10 rounded-xl text-[#A63F36] hover:bg-[#FCE9E7]" onClick={() => handleDelete(act.id)}>
+                <Button type="button" variant="ghost" size="icon" aria-label={`Delete ${act.name}`} className="size-10 rounded-xl text-[#A63F36] hover:bg-[#FCE9E7]" onClick={() => setPendingDeleteActivity(act)}>
                   <Trash2 aria-hidden="true" className="size-4" />
                 </Button>
               </div>
@@ -535,9 +583,8 @@ export default function ActivitiesPage() {
         </section>
 
         {isLoading ? (
-          <div role="status" className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-[26px] border border-[#E0EBE3] bg-white text-sm font-medium text-[#688078] shadow-[0_8px_24px_rgba(16,61,51,.06)]">
-            <Loader2 aria-hidden="true" className="size-7 animate-spin text-[#08784F]" />
-            Loading activities…
+          <div className="py-2">
+            <DashboardSkeleton message="Loading activities" cards={2} rows={3} />
           </div>
         ) : (
           <div className="space-y-8">
@@ -740,7 +787,7 @@ export default function ActivitiesPage() {
                                 size="sm"
                                 variant="outline"
                                 className="rounded-full text-destructive hover:text-destructive"
-                                onClick={() => handleDelete(act.id)}
+                                onClick={() => setPendingDeleteActivity(act)}
                                 title="Delete activity"
                               >
                                 <Trash2 size={14} />
@@ -874,7 +921,7 @@ export default function ActivitiesPage() {
                           size="sm"
                           variant="outline"
                           className="rounded-lg text-destructive hover:text-destructive"
-                          onClick={() => handleDelete(act.id)}
+                          onClick={() => setPendingDeleteActivity(act)}
                           title="Delete"
                         >
                           <Trash2 size={12} />
@@ -1294,6 +1341,18 @@ export default function ActivitiesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmActionDialog
+        open={!!pendingDeleteActivity}
+        onOpenChange={(open) => !open && setPendingDeleteActivity(null)}
+        title="Delete this activity?"
+        description={pendingDeleteActivity
+          ? `"${pendingDeleteActivity.name}" and its activity record will be removed.`
+          : "This activity will be removed."}
+        confirmLabel="Delete activity"
+        onConfirm={() => pendingDeleteActivity
+          ? handleDelete(pendingDeleteActivity.id)
+          : undefined}
+      />
     </div>
   )
 }

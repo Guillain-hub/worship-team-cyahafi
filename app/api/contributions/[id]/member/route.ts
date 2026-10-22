@@ -25,10 +25,26 @@ export async function PUT(req: Request, context: any) {
     // upsert by memberId+eventId (no unique constraint) -> find then create/update
     const existing = await prisma.contribution.findFirst({ where: { eventId: id, memberId } })
     let result
+    const nextAmount = Number(amount) || existing?.amount || 0
     if (existing) {
-      result = await prisma.contribution.update({ where: { id: existing.id }, data: { amount: Number(amount) || existing.amount, note: note ?? existing.note } })
+      const amountChanged = Number(existing.amount) !== nextAmount
+      const noteChanged = note !== undefined && note !== existing.note
+      if (!amountChanged && !noteChanged) {
+        result = existing
+      } else {
+        result = await prisma.contribution.update({
+          where: { id: existing.id },
+          data: {
+            amount: nextAmount,
+            note: note ?? existing.note,
+            ...(amountChanged ? { createdAt: new Date() } : {}),
+          },
+        })
+      }
     } else {
-      result = await prisma.contribution.create({ data: { memberId, eventId: id, amount: Number(amount) || 0, note: note ?? null } })
+      result = await prisma.contribution.create({
+        data: { memberId, eventId: id, amount: nextAmount, note: note ?? null },
+      })
     }
 
     return NextResponse.json({ contribution: result })

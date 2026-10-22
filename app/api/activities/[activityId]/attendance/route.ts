@@ -85,6 +85,7 @@ export async function POST(
         activityId,
         memberId: a.memberId,
         status: a.status, // "PRESENT" | "ABSENT"
+        takenAt: now,
       })),
     })
 
@@ -143,9 +144,11 @@ export async function PUT(
           where: {
             activityId,
             memberId: a.memberId,
+            status: { not: a.status },
           },
           data: {
             status: a.status,
+            takenAt: new Date(),
           },
         })
       )

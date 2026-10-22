@@ -6,10 +6,11 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from "@/components/ui/progress"
-import { FileDown, CheckCircle2, XCircle, TrendingUp, Minus, Search, AlertCircle, Wallet, Loader2, CalendarRange, Settings2 } from 'lucide-react'
+import { FileDown, CheckCircle2, XCircle, TrendingUp, Minus, Search, AlertCircle, Wallet, CalendarRange, Settings2 } from 'lucide-react'
 import ExcelJS from 'exceljs'
 import { saveAs } from 'file-saver'
 import { useSettings } from '@/components/settings-provider'
+import { DashboardSkeleton } from '@/components/ui/dashboard-skeleton'
 
 type Member = { id: string; fullName: string }
 type AttendanceRecord = { memberId: string; status: string }
@@ -22,6 +23,7 @@ export default function SmartReportPage() {
   const [selectedEvents, setSelectedEvents] = useState<string[]>([])
   const [searchQuery, setSearchQuery] = useState("")
   const [isLoadingDetails, setIsLoadingDetails] = useState(false)
+  const [isLoadingMetadata, setIsLoadingMetadata] = useState(true)
   
   // New Flexible Controls
   const [selectedMonth, setSelectedMonth] = useState<string>(new Date().toISOString().substring(0, 7))
@@ -48,6 +50,7 @@ export default function SmartReportPage() {
         setAvailableEvents(eJson.events?.filter((e: any) => e.name !== '_internal_usage') || [])
         setMembers(mJson.members || [])
       } catch (err) { console.error("Initial Load Error:", err) }
+      finally { setIsLoadingMetadata(false) }
     }
     loadMetadata()
   }, [])
@@ -112,6 +115,14 @@ export default function SmartReportPage() {
     })
     return { indexedAttendance, indexedContribs }
   }, [attendanceMap, contribMap])
+
+  if (isLoadingMetadata) {
+    return (
+      <div className="mx-auto max-w-5xl py-4">
+        <DashboardSkeleton message="Loading report data" cards={3} rows={4} />
+      </div>
+    )
+  }
 
   const formatTableDate = (dateStr: string) => 
     dateStr ? new Date(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ""
@@ -366,7 +377,13 @@ export default function SmartReportPage() {
                 Both
               </button>
             </div>
-            {isLoadingDetails && <Loader2 className="w-4 h-4 text-emerald-500 animate-spin" />}
+            {isLoadingDetails && (
+              <span role="status" aria-label="Loading selected report details" className="flex items-center gap-1.5">
+                <span className="dashboard-skeleton-block h-2.5 w-8 rounded-full" />
+                <span className="dashboard-skeleton-block h-2.5 w-8 rounded-full" />
+                <span className="sr-only">Loading selected report details</span>
+              </span>
+            )}
             <Badge variant="outline" className="text-[9px] border-emerald-500/30 text-emerald-600">{filteredMembers.length} Members Loaded</Badge>
           </div>
           <Button disabled={selectedActivities.length === 0 && selectedEvents.length === 0} onClick={handleExportXLSX} className="bg-slate-900 dark:bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg px-6 h-10 text-xs transition-all">

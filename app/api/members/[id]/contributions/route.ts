@@ -43,7 +43,9 @@ export async function GET(
           name: event.name,
           type: event.type,
           date: event.date,
-          amount: memberContribution ? Number(memberContribution.amount) || 0 : 0
+          eventCreatedAt: event.createdAt,
+          amount: memberContribution ? Number(memberContribution.amount) || 0 : 0,
+          contributedAt: memberContribution?.createdAt ?? null
         }
       })
 

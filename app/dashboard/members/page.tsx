@@ -3,8 +3,11 @@
 import { type FormEvent, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Cake, CalendarDays, ChevronRight, Fingerprint, Loader2, Mail, MoreHorizontal, Pencil, Phone, Plus, Save, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, Wallet, X } from "lucide-react"
+import { Cake, CalendarDays, ChevronRight, CircleAlert, Fingerprint, Loader2, Mail, MoreHorizontal, Pencil, Phone, Plus, RotateCw, Save, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, Wallet, X } from "lucide-react"
 import { useAuth } from '@/components/auth-provider'
+import { useToast } from '@/hooks/use-toast'
+import { MembersLoading } from '@/components/ui/members-loading'
+import { SkeletonRows } from '@/components/ui/dashboard-skeleton'
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -32,8 +35,10 @@ const localDateString = (d?: any) => {
 
 export default function MembersPage() {
   const { user } = useAuth()
+  const { toast } = useToast()
   const [members, setMembers] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingMember, setEditingMember] = useState<any>(null)
   const [searchQuery, setSearchQuery] = useState("")
@@ -59,16 +64,25 @@ export default function MembersPage() {
 
   useEffect(() => { loadMembers() }, [])
 
-  async function loadMembers() {
-    setLoading(true)
+  async function loadMembers(showLoading = true) {
+    if (showLoading) {
+      setLoading(true)
+      setLoadError("")
+    }
     try {
       const res = await fetch('/api/members')
       const json = await res.json()
+      if (!res.ok) {
+        throw new Error(json.error || `Unable to load members (${res.status}).`)
+      }
       setMembers(json.members || [])
     } catch (e) { 
-      console.error("Failed to load members:", e) 
-    } finally { 
-      setLoading(false) 
+      console.error("Failed to load members:", e)
+      if (showLoading) {
+        setLoadError(e instanceof Error ? e.message : "Unable to load members. Please try again.")
+      }
+    } finally {
+      if (showLoading) setLoading(false)
     }
   }
 
@@ -129,13 +143,19 @@ export default function MembersPage() {
         body: JSON.stringify({ roleName: newRole }),
       })
       if (res.ok) {
-        loadMembers()
+        await loadMembers(false)
+        toast({
+          title: newRole === "Leader" ? "Leader role assigned" : "Member role updated",
+          description: `${member.fullName}'s role was updated successfully.`,
+          variant: "success",
+          duration: 3500,
+        })
       } else {
         const err = await res.json().catch(() => null)
-        alert(err?.error || "Failed to update role")
+        toast({ title: "Unable to update role", description: err?.error || "Please try again.", variant: "destructive" })
       }
     } catch (e) {
-      alert("Network error updating role")
+      toast({ title: "Unable to update role", description: "Network error updating role.", variant: "destructive" })
     } finally {
       setProcessing(prev => ({ ...prev, [member.id]: false }))
     }
@@ -148,13 +168,19 @@ export default function MembersPage() {
       const res = await fetch(`/api/members/${id}`, { method: 'DELETE', credentials: 'include' })
       if (res.ok) {
         setSelectedMember((current: any) => current?.id === id ? null : current)
-        await loadMembers()
+        await loadMembers(false)
+        toast({
+          title: "Member deactivated successfully",
+          description: "The member is no longer in the active member list.",
+          variant: "success",
+          duration: 3500,
+        })
       } else {
         const err = await res.json().catch(() => null)
-        alert(err?.error || "Could not deactivate member")
+        toast({ title: "Could not deactivate member", description: err?.error || "Please try again.", variant: "destructive" })
       }
     } catch (e) { 
-      alert("Error deleting member") 
+      toast({ title: "Could not deactivate member", description: "A network error occurred.", variant: "destructive" })
     } finally {
       setProcessing(prev => ({ ...prev, [id]: false }))
     }
@@ -173,13 +199,21 @@ export default function MembersPage() {
         body: JSON.stringify(formData),
       })
       if (res.ok) { 
-        loadMembers()
+        await loadMembers(false)
         setIsDialogOpen(false)
+        toast({
+          title: editingMember ? "Member updated successfully" : "Member added successfully",
+          description: editingMember ? "Member details have been saved." : "The new member has been added.",
+          variant: "success",
+          duration: 3500,
+        })
       } else {
         const err = await res.json().catch(() => null)
-        alert(err?.error || "Failed to save")
+        toast({ title: "Unable to save member", description: err?.error || "Please try again.", variant: "destructive" })
       }
-    } catch (e) { alert('Network error') } finally { setIsSaving(false) }
+    } catch (e) {
+      toast({ title: "Unable to save member", description: "A network error occurred.", variant: "destructive" })
+    } finally { setIsSaving(false) }
   }
 
   const isAdmin =
@@ -251,6 +285,9 @@ export default function MembersPage() {
     })
     setIsDialogOpen(true)
   }
+  const recordedAttendances = (memberDetails?.attendances || []).filter(
+    (attendance: any) => attendance.status !== "Not recorded",
+  )
 
   return (
     <div className="mx-auto min-h-[calc(100vh-7rem)] max-w-[480px] px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] text-[#102F25]">
@@ -279,7 +316,7 @@ export default function MembersPage() {
           </div>
           <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.13] px-3 py-2 text-xs font-extrabold text-white">
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#83E7A7] shadow-[0_0_0_4px_rgba(131,231,167,.12)]" />
-            {members.length} active
+            {loading ? "Loading members" : `${members.length} active`}
           </span>
         </div>
       </header>
@@ -325,10 +362,26 @@ export default function MembersPage() {
 
       <div className="mt-1 space-y-3">
         {loading ? (
-          <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-[20px] bg-white text-sm text-[#5F6F66] shadow-sm">
-            <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-[#1F7A52]" />
-            Loading members…
-          </div>
+          <MembersLoading />
+        ) : loadError ? (
+          <section
+            role="alert"
+            className="flex min-h-52 flex-col items-center justify-center rounded-[20px] border border-[#E4CBC7] bg-white px-5 py-8 text-center shadow-[0_2px_10px_rgba(15,42,30,.045)]"
+          >
+            <span className="grid size-12 place-items-center rounded-full bg-[#FFF0EE] text-[#A63F36]">
+              <CircleAlert aria-hidden="true" className="size-6" />
+            </span>
+            <h2 className="mt-3 text-sm font-extrabold text-[#254536]">Members couldn’t be loaded</h2>
+            <p className="mt-1 max-w-xs text-xs leading-5 text-[#718077]">{loadError}</p>
+            <Button
+              type="button"
+              onClick={() => void loadMembers()}
+              className="mt-4 min-h-11 rounded-full bg-[#17694A] px-5 font-bold text-white hover:bg-[#12583E]"
+            >
+              <RotateCw aria-hidden="true" className="mr-2 size-4" />
+              Try again
+            </Button>
+          </section>
         ) : filteredMembers.length === 0 ? (
           <div className="rounded-[20px] border border-dashed border-[#C8D9CD] bg-white/80 px-5 py-10 text-center">
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#EAF4EC] text-[#41815F]">
@@ -342,9 +395,20 @@ export default function MembersPage() {
                 ? "New members will appear here once they are added."
                 : "Try a different name, phone number, or category."}
             </p>
+            {members.length === 0 && isAdmin && (
+              <Button
+                type="button"
+                onClick={openAddDialog}
+                className="mt-4 min-h-11 rounded-full bg-[#17694A] px-5 font-bold text-white hover:bg-[#12583E]"
+              >
+                <Plus aria-hidden="true" className="mr-2 size-4" />
+                Add first member
+              </Button>
+            )}
           </div>
         ) : (
-          Object.entries(groupedMembers).map(([letter, group]) => (
+          <div className="members-list-enter space-y-3">
+          {Object.entries(groupedMembers).map(([letter, group]) => (
             <section key={letter} aria-label={`Members starting with ${letter}`}>
               <h2 className="mb-1.5 ml-1 mt-3 text-[13px] font-extrabold text-[#1F7A52]">
                 {letter}
@@ -469,7 +533,8 @@ export default function MembersPage() {
                 })}
               </ul>
             </section>
-          ))
+          ))}
+          </div>
         )}
       </div>
 
@@ -666,9 +731,9 @@ export default function MembersPage() {
               </div>
 
               {loadingDetails ? (
-                <div className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-[20px] bg-white text-sm text-[#687C73]">
-                  <Loader2 className="h-6 w-6 animate-spin text-[#08784F]" />
-                  Loading member history…
+                <div role="status" aria-label="Loading member history">
+                  <span className="sr-only">Loading member history</span>
+                  <SkeletonRows rows={2} />
                 </div>
               ) : memberDetails ? (
                 <div className="space-y-3.5">
@@ -676,8 +741,8 @@ export default function MembersPage() {
                     <div className="rounded-[18px] border border-[#E0ECE3] bg-white p-3.5">
                       <p className="text-[11px] font-semibold text-[#687C73]">Attendance rate</p>
                       <p className="mt-1 text-2xl font-extrabold text-[#08784F]">
-                        {memberDetails.attendances.length > 0
-                          ? Math.round((memberDetails.attendances.filter((a: any) => a.status === "Present").length / memberDetails.attendances.length) * 100)
+                        {recordedAttendances.length > 0
+                          ? Math.round((recordedAttendances.filter((attendance: any) => attendance.status === "Present").length / recordedAttendances.length) * 100)
                           : 0}%
                       </p>
                     </div>
@@ -696,19 +761,19 @@ export default function MembersPage() {
                         Recent attendance
                       </h3>
                       <span className="text-[11px] font-semibold text-[#819087]">
-                        {memberDetails.attendances.length} records
+                        {recordedAttendances.length} records
                       </span>
                     </div>
                     <div className="space-y-1.5">
-                      {memberDetails.attendances.length > 0 ? (
-                        memberDetails.attendances.map((attendance: any) => (
+                      {recordedAttendances.length > 0 ? (
+                        recordedAttendances.map((attendance: any) => (
                           <div key={attendance.id} className="flex items-center justify-between gap-3 rounded-xl bg-[#F8FAF8] px-3 py-2.5">
                             <div className="min-w-0">
                               <p className="truncate text-xs font-bold text-[#173B2B]">{attendance.name}</p>
                               <p className="mt-0.5 text-[10px] text-[#718077]">{new Date(attendance.date).toLocaleDateString()}</p>
                             </div>
-                            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${attendance.status === "Present" ? "bg-[#E2F3E7] text-[#176B43]" : "bg-[#FCE9E7] text-[#A63F36]"}`}>
-                              {attendance.status === "Present" ? "Present" : "Missed"}
+                            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${attendance.status === "Present" ? "bg-[#E2F3E7] text-[#176B43]" : attendance.status === "Excused" ? "bg-[#E8F1FA] text-[#35648A]" : "bg-[#FCE9E7] text-[#A63F36]"}`}>
+                              {attendance.status === "Present" ? "Present" : attendance.status === "Excused" ? "Excused" : attendance.status}
                             </span>
                           </div>
                         ))

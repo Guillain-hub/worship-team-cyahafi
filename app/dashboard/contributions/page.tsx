@@ -14,6 +14,8 @@ import {
   CalendarRange, CheckCircle2, CircleAlert, Clock, Users, Eye, EyeOff
 } from 'lucide-react'
 import { useAuth } from '@/components/auth-provider'
+import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
+import { DashboardSkeleton } from '@/components/ui/dashboard-skeleton'
 
 export default function ContributionsLandingPage() {
   const { toast } = useToast()
@@ -45,6 +47,7 @@ export default function ContributionsLandingPage() {
   const [customType, setCustomType] = useState('')
   const [expenseForm, setExpenseForm] = useState({ id: '', reason: '', amount: 0, date: '' })
   const [expenseEditing, setExpenseEditing] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<{ kind: 'usage' | 'event'; id: string; label: string } | null>(null)
 
   const localDateString = (d?: any) => {
     if (!d) return ''
@@ -52,24 +55,27 @@ export default function ContributionsLandingPage() {
     return [dt.getFullYear(), String(dt.getMonth() + 1).padStart(2, '0'), String(dt.getDate()).padStart(2, '0')].join('-')
   }
 
-  async function load() {
-    setLoading(true)
+  async function load(showLoading = true) {
+    if (showLoading) setLoading(true)
     try {
-      const res = await fetch('/api/contributions')
-      const json = await res.json()
+      const [res, expRes, membersRes] = await Promise.all([
+        fetch('/api/contributions'),
+        fetch('/api/expenses'),
+        isAdmin ? fetch('/api/members') : Promise.resolve(null),
+      ])
+      const [json, expJson, membersJson] = await Promise.all([
+        res.json(),
+        expRes.json(),
+        membersRes?.json() ?? Promise.resolve(null),
+      ])
       if (!res.ok) {
         throw new Error([json.error, json.details].filter(Boolean).join(': ') || `Request failed (${res.status})`)
       }
       setEvents(json.events || [])
-      
-      const expRes = await fetch('/api/expenses')
-      const expJson = await expRes.json()
       if (!expRes.ok) throw new Error(expJson.error || `Unable to fetch usage records (${expRes.status})`)
       setExpenses(expJson.expenses || [])
       if (isAdmin) {
-        const membersRes = await fetch('/api/members')
-        const membersJson = await membersRes.json()
-        if (!membersRes.ok) throw new Error(membersJson.error || `Unable to fetch leaders (${membersRes.status})`)
+        if (!membersRes || !membersRes.ok) throw new Error(membersJson?.error || `Unable to fetch leaders (${membersRes?.status ?? 'unknown'})`)
         setLeaders((membersJson.members || []).filter((member: any) => {
           const role = typeof member.role === 'object' ? member.role?.name : member.role
           return role === 'Leader'
@@ -82,7 +88,9 @@ export default function ContributionsLandingPage() {
         description: e instanceof Error ? e.message : 'Please try again.',
         variant: 'destructive',
       })
-    } finally { setLoading(false) }
+    } finally {
+      if (showLoading) setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -105,7 +113,7 @@ export default function ContributionsLandingPage() {
       }
       setAssignEvent(null)
       toast({ title: assignedLeaderId ? 'Leader assigned' : 'Leader assignment removed' })
-      await load()
+      await load(false)
     } catch (error) {
       console.error('Failed to assign contribution leader:', error)
       toast({
@@ -133,6 +141,14 @@ export default function ContributionsLandingPage() {
     .filter((event) => new Date(event.date).getFullYear() === selectedYear)
     .filter((event) => `${event.name} ${event.type}`.toLowerCase().includes(searchTerm.toLowerCase()))
   const selectedYearTotal = visibleEvents.reduce((sum, event) => sum + (Number(event.actualTotal) || 0), 0)
+
+  if (loading) {
+    return (
+      <div className="py-4">
+        <DashboardSkeleton message="Loading contributions" cards={3} rows={3} />
+      </div>
+    )
+  }
 
   const handleRecordUsage = async () => {
     if (expenseForm.amount <= 0 || !expenseForm.reason) {
@@ -193,16 +209,14 @@ export default function ContributionsLandingPage() {
       setExpenseOpen(false)
       setExpenseEditing(false)
       setExpenseForm({ id: '', reason: '', amount: 0, date: '' })
-      load()
+      void load(false)
     } catch (e) {
       console.error('Record usage error:', e)
       toast({ title: "Unable to save", variant: "destructive", description: "Please check your information and try again" })
     } finally { setIsProcessing(false) }
   }
 
-  const deleteExpense = async (e: React.MouseEvent, id: string) => {
-    e.stopPropagation()
-    if (!confirm('Delete this usage record?')) return
+  const deleteExpense = async (id: string) => {
     try {
       const res = await fetch(`/api/expenses/${id}`, { method: 'DELETE', credentials: 'include' })
       console.log('Delete response:', { status: res.status, ok: res.ok })
@@ -215,7 +229,8 @@ export default function ContributionsLandingPage() {
       }
       
       toast({ title: 'Usage record deleted' })
-      load()
+      setPendingDelete(null)
+      void load(false)
     } catch (err) { 
       console.error('Delete error:', err)
       toast({ title: 'Unable to delete', variant: 'destructive', description: 'Please try again' }) 
@@ -256,21 +271,24 @@ export default function ContributionsLandingPage() {
         throw new Error(errorData.error || 'Failed to save')
       }
       
-      toast({ title: editing ? 'Event Updated' : 'Event Created' })
+      toast({
+        title: editing ? 'Event updated successfully' : 'Event created successfully',
+        description: editing ? 'Your contribution event has been updated.' : 'Your contribution event is ready.',
+        variant: 'success',
+        duration: 3500,
+      })
       setFormOpen(false)
       setEditing(false)
       setCustomType('')
       setCurrentEvent({ id: '', name: '', type: 'MONTHLY', date: '' })
-      load()
+      void load(false)
     } catch (e) {
       console.error('Save event error:', e)
       toast({ title: 'Unable to save event', variant: 'destructive', description: 'Please check your information and try again' })
     } finally { setIsProcessing(false) }
   }
 
-  const deleteEvent = async (e: React.MouseEvent, id: string) => {
-    e.stopPropagation()
-    if (!confirm('Delete this event?')) return
+  const deleteEvent = async (id: string) => {
     try {
       const res = await fetch(`/api/contributions/${id}`, { method: 'DELETE', credentials: 'include' })
       if (!res.ok) {
@@ -278,7 +296,8 @@ export default function ContributionsLandingPage() {
         throw new Error(errorData.error || 'Failed to delete')
       }
       toast({ title: 'Event deleted' })
-      load()
+      setPendingDelete(null)
+      void load(false)
     } catch (err) {
       console.error('Delete event error:', err)
       toast({ title: 'Unable to delete event', variant: 'destructive', description: 'Please try again' })
@@ -306,7 +325,7 @@ export default function ContributionsLandingPage() {
           aria-label={showBalance ? 'Hide balance' : 'Show balance'}
           aria-pressed={showBalance}
           onClick={() => setShowBalance((shown) => !shown)}
-          className="relative z-20 size-11 shrink-0 rounded-xl border border-white/15 bg-white/10 text-white hover:bg-white/20 hover:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#07543B]"
+          className="relative z-20 size-11 shrink-0 rounded-xl border border-white/15 bg-white/10 text-white hover:bg-white/10 hover:text-white active:bg-white/10 active:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#07543B]"
         >
           {showBalance
             ? <EyeOff aria-hidden="true" className="size-5" />
@@ -318,7 +337,8 @@ export default function ContributionsLandingPage() {
         {isAdmin && <Button
           type="button"
           variant="ghost"
-          className="h-auto min-h-[76px] justify-start gap-3 whitespace-normal rounded-2xl border border-[#08764F] bg-[#08764F] px-4 py-3 text-left text-white shadow-[0_6px_16px_rgba(8,118,79,.16)] hover:bg-[#07543B] hover:text-white focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-2"
+          style={{ backgroundColor: '#08764F', color: '#FFFFFF' }}
+          className="h-auto min-h-[76px] justify-start gap-3 whitespace-normal rounded-2xl border border-[#08764F] bg-[#08764F] px-4 py-3 text-left text-white shadow-[0_6px_16px_rgba(8,118,79,.16)] hover:bg-[#08764F] hover:text-white active:bg-[#08764F] active:text-white focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-2"
           onClick={() => { setExpenseEditing(false); setExpenseForm({ id: '', reason: '', amount: 0, date: '' }); setExpenseOpen(true) }}
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15">
@@ -332,7 +352,8 @@ export default function ContributionsLandingPage() {
         <Button
           type="button"
           variant="ghost"
-          className="h-auto min-h-[76px] justify-start gap-3 whitespace-normal rounded-2xl border border-[#E0EAE3] bg-white px-4 py-3 text-left text-[#173D2F] shadow-[0_3px_12px_rgba(16,61,51,.045)] hover:border-[#B9D8C4] hover:bg-[#F8FCF9] hover:text-[#07543B] focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-2"
+          style={{ backgroundColor: '#FFFFFF', color: '#173D2F' }}
+          className="h-auto min-h-[76px] justify-start gap-3 whitespace-normal rounded-2xl border border-[#E0EAE3] bg-white px-4 py-3 text-left text-[#173D2F] shadow-[0_3px_12px_rgba(16,61,51,.045)] hover:border-[#E0EAE3] hover:bg-white hover:text-[#173D2F] active:border-[#E0EAE3] active:bg-white active:text-[#173D2F] focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-2"
           onClick={() => setShowHistory((shown) => !shown)}
           aria-expanded={showHistory}
         >
@@ -375,8 +396,8 @@ export default function ContributionsLandingPage() {
                     <div className="flex w-full min-w-0 items-center justify-between gap-1.5 sm:w-auto sm:shrink-0 sm:justify-end">
                       <span className="whitespace-nowrap text-sm font-bold text-[#A9473E]">−{ex.amount?.toLocaleString()} RWF</span>
                       {isAdmin && <div className="flex items-center">
-                        <Button type="button" variant="ghost" size="icon" className="size-10 rounded-xl text-[#49675C] hover:bg-[#EAF4ED] hover:text-[#07543B] focus-visible:ring-2 focus-visible:ring-[#16845A]" aria-label="Edit usage record" onClick={(e) => startEditExpense(e, ex)}><Pencil aria-hidden="true" className="size-4" /></Button>
-                        <Button type="button" variant="ghost" size="icon" className="size-10 rounded-xl text-[#A9473E] hover:bg-[#FFF0EF] hover:text-[#8F332C] focus-visible:ring-2 focus-visible:ring-[#A9473E]" aria-label="Delete usage record" onClick={(e) => deleteExpense(e, ex.id)}><Trash2 aria-hidden="true" className="size-4" /></Button>
+                        <Button type="button" variant="ghost" size="icon" className="size-10 rounded-xl text-[#49675C] hover:bg-transparent hover:text-[#49675C] active:bg-transparent active:text-[#49675C] focus-visible:ring-2 focus-visible:ring-[#16845A]" aria-label="Edit usage record" onClick={(e) => startEditExpense(e, ex)}><Pencil aria-hidden="true" className="size-4" /></Button>
+                        <Button type="button" variant="ghost" size="icon" className="size-10 rounded-xl text-[#A9473E] hover:bg-transparent hover:text-[#A9473E] active:bg-transparent active:text-[#A9473E] focus-visible:ring-2 focus-visible:ring-[#A9473E]" aria-label="Delete usage record" onClick={(e) => { e.stopPropagation(); setPendingDelete({ kind: 'usage', id: ex.id, label: ex.reason }) }}><Trash2 aria-hidden="true" className="size-4" /></Button>
                       </div>}
                     </div>
                   </article>
@@ -409,7 +430,7 @@ export default function ContributionsLandingPage() {
               type="button"
               size="sm"
               onClick={() => { setEditing(false); setCurrentEvent({ id: '', name: '', type: 'MONTHLY', date: '' }); setFormOpen(true) }}
-              className="h-11 rounded-xl bg-[#08764F] px-4 font-bold text-white shadow-sm hover:bg-[#07543B] focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-2"
+              className="h-11 rounded-xl bg-[#08764F] px-4 font-bold text-white shadow-sm hover:bg-[#08764F] hover:text-white active:bg-[#08764F] active:text-white focus-visible:ring-2 focus-visible:ring-[#16845A] focus-visible:ring-offset-2"
             >
               <Plus aria-hidden="true" className="mr-1.5 size-4" /> New Event
             </Button>}
@@ -429,7 +450,8 @@ export default function ContributionsLandingPage() {
               <Input
                 placeholder="Search collections"
                 aria-label="Search collections"
-                className="h-11 rounded-xl border-[#E0EAE3] bg-[#F7FBF8] pl-10 text-sm placeholder:text-[#829188] focus-visible:border-[#16845A] focus-visible:ring-[#16845A]/25"
+                style={{ backgroundColor: '#FFFFFF' }}
+                className="h-11 rounded-xl border-[#E0EAE3] bg-white dark:!bg-white pl-10 text-sm placeholder:text-[#829188] focus-visible:border-[#16845A] focus-visible:ring-[#16845A]/25"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
               />
@@ -454,7 +476,7 @@ export default function ContributionsLandingPage() {
                 : 'bg-[#FFF4DD] text-[#946000]'
 
               return (
-                <article key={event.id} className="overflow-hidden rounded-2xl border border-[#E0EAE3] bg-white shadow-[0_4px_14px_rgba(16,61,51,.04)] transition hover:border-[#B9D8C4] hover:shadow-[0_8px_22px_rgba(16,61,51,.08)]">
+                <article key={event.id} className="overflow-hidden rounded-2xl border border-[#E0EAE3] bg-white shadow-[0_4px_14px_rgba(16,61,51,.04)]">
                   <button
                     type="button"
                     onClick={() => router.push(`/dashboard/contributions/${event.id}`)}
@@ -481,17 +503,17 @@ export default function ContributionsLandingPage() {
                         {status}
                       </span>
                     </span>
-                    <ChevronRight aria-hidden="true" className="mt-3 size-4 shrink-0 text-[#9AAA9F] transition group-hover:translate-x-0.5 group-hover:text-[#16845A] sm:mt-0" />
+                    <ChevronRight aria-hidden="true" className="mt-3 size-4 shrink-0 text-[#9AAA9F] sm:mt-0" />
                   </button>
                   {isAdmin && <div className="flex items-center justify-between border-t border-[#EDF2EE] bg-[#FCFEFC] px-3 py-1.5">
                     <span className="text-[11px] font-medium text-[#718278]">Event actions</span>
                     <div className="flex items-center gap-0.5">
-                      <Button type="button" variant="ghost" className="h-10 gap-2 rounded-xl px-3 text-xs font-semibold text-[#17694A] hover:bg-[#E8F4EB] focus-visible:ring-2 focus-visible:ring-[#16845A]" aria-label={`Assign leader for ${event.name}`} onClick={() => { setAssignEvent(event); setAssignedLeaderId(event.assignedLeaderId || '') }}>
+                      <Button type="button" variant="ghost" style={{ backgroundColor: 'transparent', color: '#17694A' }} className="h-10 gap-2 rounded-xl px-3 text-xs font-semibold text-[#17694A] hover:bg-transparent hover:text-[#17694A] active:bg-transparent active:text-[#17694A] focus-visible:ring-2 focus-visible:ring-[#16845A]" aria-label={`Assign leader for ${event.name}`} onClick={() => { setAssignEvent(event); setAssignedLeaderId(event.assignedLeaderId || '') }}>
                         <UserCheck aria-hidden="true" className="size-4" />
                         <span>Assign leader</span>
                       </Button>
-                      <Button type="button" variant="ghost" size="icon" className="size-10 rounded-xl text-[#49675C] hover:bg-[#E8F4EB] hover:text-[#07543B] focus-visible:ring-2 focus-visible:ring-[#16845A]" aria-label={`Edit ${event.name}`} onClick={() => { setEditing(true); setCurrentEvent(event); setFormOpen(true) }}><Pencil aria-hidden="true" className="size-4" /></Button>
-                      <Button type="button" variant="ghost" size="icon" className="size-10 rounded-xl text-[#A9473E] hover:bg-[#FFF0EF] hover:text-[#8F332C] focus-visible:ring-2 focus-visible:ring-[#A9473E]" aria-label={`Delete ${event.name}`} onClick={(e) => deleteEvent(e, event.id)}><Trash2 aria-hidden="true" className="size-4" /></Button>
+                      <Button type="button" variant="ghost" size="icon" style={{ backgroundColor: 'transparent', color: '#49675C' }} className="size-10 rounded-xl text-[#49675C] hover:bg-transparent hover:text-[#49675C] active:bg-transparent active:text-[#49675C] focus-visible:ring-2 focus-visible:ring-[#16845A]" aria-label={`Edit ${event.name}`} onClick={() => { setEditing(true); setCurrentEvent(event); setFormOpen(true) }}><Pencil aria-hidden="true" className="size-4" /></Button>
+                      <Button type="button" variant="ghost" size="icon" style={{ backgroundColor: 'transparent', color: '#A9473E' }} className="size-10 rounded-xl text-[#A9473E] hover:bg-transparent hover:text-[#A9473E] active:bg-transparent active:text-[#A9473E] focus-visible:ring-2 focus-visible:ring-[#A9473E]" aria-label={`Delete ${event.name}`} onClick={(e) => { e.stopPropagation(); setPendingDelete({ kind: 'event', id: event.id, label: event.name }) }}><Trash2 aria-hidden="true" className="size-4" /></Button>
                     </div>
                   </div>}
                 </article>
@@ -506,7 +528,7 @@ export default function ContributionsLandingPage() {
       </section>
 
       <Dialog open={isAdmin && !!assignEvent} onOpenChange={(open) => { if (!open && !isAssigningLeader) setAssignEvent(null) }}>
-        <DialogContent className="max-h-[min(90dvh,720px)] overflow-y-auto rounded-[26px] border-[#DDE9E0] bg-[#F8FBF9] p-0 shadow-[0_24px_70px_rgba(16,61,51,.2)] sm:max-w-[460px]">
+        <DialogContent closeButtonClassName="hover:bg-transparent hover:text-[#49675C] active:bg-transparent active:text-[#49675C]" className="max-h-[min(90dvh,720px)] overflow-y-auto rounded-[26px] border-[#DDE9E0] bg-[#F8FBF9] p-0 shadow-[0_24px_70px_rgba(16,61,51,.2)] sm:max-w-[460px]">
           <DialogHeader className="border-b border-[#E5EEE7] px-5 pb-5 pt-6 text-left sm:px-6">
             <span className="mb-3 grid size-11 place-items-center rounded-xl bg-[#E4F3E8] text-[#08764F]">
               <UserCheck aria-hidden="true" className="size-5" />
@@ -534,8 +556,8 @@ export default function ContributionsLandingPage() {
             </div>
           </div>
           <DialogFooter className="border-t border-[#E5EEE7] bg-white/70 px-5 py-4 sm:px-6">
-            <Button type="button" variant="ghost" className="h-11 rounded-xl text-[#49675C] hover:bg-[#EEF5F0]" onClick={() => setAssignEvent(null)} disabled={isAssigningLeader}>Cancel</Button>
-            <Button type="button" className="h-11 rounded-xl bg-[#08764F] px-5 font-bold text-white hover:bg-[#07543B] focus-visible:ring-[#16845A]" onClick={handleAssignLeader} disabled={isAssigningLeader}>
+            <Button type="button" variant="ghost" className="h-11 rounded-xl text-[#49675C] hover:bg-transparent hover:text-[#49675C] active:bg-transparent active:text-[#49675C]" onClick={() => setAssignEvent(null)} disabled={isAssigningLeader}>Cancel</Button>
+            <Button type="button" className="h-11 rounded-xl bg-[#08764F] px-5 font-bold text-white hover:bg-[#08764F] hover:text-white active:bg-[#08764F] active:text-white focus-visible:ring-[#16845A]" onClick={handleAssignLeader} disabled={isAssigningLeader}>
               {isAssigningLeader && <Loader2 className="mr-2 size-4 animate-spin" />}
               Save assignment
             </Button>
@@ -547,7 +569,7 @@ export default function ContributionsLandingPage() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent
           overlayClassName="bg-black/45 supports-[backdrop-filter]:backdrop-blur-[2px]"
-          closeButtonClassName="top-4 right-4 grid size-10 place-items-center rounded-xl border border-[#DDE9E0] bg-white text-[#49675C] opacity-100 hover:bg-[#EAF4ED] focus-visible:ring-2 focus-visible:ring-[#16845A]"
+          closeButtonClassName="top-4 right-4 grid size-10 place-items-center rounded-xl border border-[#DDE9E0] bg-white text-[#49675C] opacity-100 hover:bg-white hover:text-[#49675C] active:bg-white active:text-[#49675C] focus-visible:ring-2 focus-visible:ring-[#16845A]"
           className="max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-[24px] border border-[#DDE9E0] bg-[#F8FBF9] p-0 shadow-[0_20px_60px_rgba(16,61,51,.2)] sm:max-h-[min(90dvh,720px)] sm:max-w-[520px]"
         >
           <DialogHeader className="border-b border-[#E5EEE7] px-5 pb-5 pt-6 pr-16 text-left sm:px-6 sm:pr-16">
@@ -594,8 +616,8 @@ export default function ContributionsLandingPage() {
             </div>
           </div>
           <DialogFooter className="flex-col-reverse gap-2 border-t border-[#E5EEE7] bg-white/70 px-5 py-4 sm:flex-row sm:px-6">
-            <Button type="button" variant="outline" className="h-12 w-full rounded-xl border-[#CFE0D4] bg-white font-semibold text-[#17694A] hover:bg-[#EAF4ED] focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto" onClick={() => setFormOpen(false)}>Cancel</Button>
-            <Button type="button" className="h-12 w-full rounded-xl bg-[#08764F] px-5 font-bold text-white hover:bg-[#07543B] focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto" onClick={handleSaveEvent}>{editing ? 'Save event' : 'Create event'}</Button>
+            <Button type="button" variant="outline" className="h-12 w-full rounded-xl border-[#CFE0D4] bg-white font-semibold text-[#17694A] hover:bg-white hover:text-[#17694A] active:bg-white active:text-[#17694A] focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto" onClick={() => setFormOpen(false)}>Cancel</Button>
+            <Button type="button" className="h-12 w-full rounded-xl bg-[#08764F] px-5 font-bold text-white hover:bg-[#08764F] hover:text-white active:bg-[#08764F] active:text-white focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto" onClick={handleSaveEvent}>{editing ? 'Save event' : 'Create event'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -604,7 +626,7 @@ export default function ContributionsLandingPage() {
       <Dialog open={expenseOpen} onOpenChange={setExpenseOpen}>
         <DialogContent
           overlayClassName="bg-black/45 supports-[backdrop-filter]:backdrop-blur-[2px]"
-          closeButtonClassName="top-4 right-4 grid size-10 place-items-center rounded-xl border border-[#DDE9E0] bg-white text-[#49675C] opacity-100 hover:bg-[#EAF4ED] focus-visible:ring-2 focus-visible:ring-[#16845A]"
+          closeButtonClassName="top-4 right-4 grid size-10 place-items-center rounded-xl border border-[#DDE9E0] bg-white text-[#49675C] opacity-100 hover:bg-white hover:text-[#49675C] active:bg-white active:text-[#49675C] focus-visible:ring-2 focus-visible:ring-[#16845A]"
           className="max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-[24px] border border-[#DDE9E0] bg-[#F8FBF9] p-0 shadow-[0_20px_60px_rgba(16,61,51,.2)] sm:max-h-[min(90dvh,720px)] sm:max-w-[480px]"
         >
           <DialogHeader className="border-b border-[#E5EEE7] px-5 pb-5 pt-6 pr-16 text-left sm:px-6 sm:pr-16">
@@ -665,12 +687,12 @@ export default function ContributionsLandingPage() {
             </div>
           </div>
           <DialogFooter className="flex-col-reverse gap-2 border-t border-[#E5EEE7] bg-white/70 px-5 py-4 sm:flex-row sm:px-6">
-            <Button type="button" variant="outline" onClick={() => setExpenseOpen(false)} className="h-12 w-full rounded-xl border-[#CFE0D4] bg-white font-semibold text-[#17694A] hover:bg-[#EAF4ED] focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto">Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => setExpenseOpen(false)} className="h-12 w-full rounded-xl border-[#CFE0D4] bg-white font-semibold text-[#17694A] hover:bg-white hover:text-[#17694A] active:bg-white active:text-[#17694A] focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto">Cancel</Button>
             <Button 
               type="button"
               disabled={isProcessing} 
               onClick={handleRecordUsage} 
-              className="h-12 w-full rounded-xl bg-[#08764F] px-5 font-bold text-white hover:bg-[#07543B] focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto"
+              className="h-12 w-full rounded-xl bg-[#08764F] px-5 font-bold text-white hover:bg-[#08764F] hover:text-white active:bg-[#08764F] active:text-white focus-visible:ring-2 focus-visible:ring-[#16845A] sm:w-auto"
             >
                {isProcessing ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Wallet aria-hidden="true" className="mr-2 size-4" />}
                {expenseEditing ? 'Save usage' : 'Record usage'}
@@ -678,6 +700,21 @@ export default function ContributionsLandingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmActionDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title={pendingDelete?.kind === 'usage' ? 'Delete this usage record?' : 'Delete this contribution event?'}
+        description={pendingDelete?.label
+          ? `"${pendingDelete.label}" will be permanently deleted.`
+          : 'This item will be permanently deleted.'}
+        confirmLabel={pendingDelete?.kind === 'usage' ? 'Delete record' : 'Delete event'}
+        onConfirm={() => {
+          if (!pendingDelete) return
+          return pendingDelete.kind === 'usage'
+            ? deleteExpense(pendingDelete.id)
+            : deleteEvent(pendingDelete.id)
+        }}
+      />
     </div>
   )
 }

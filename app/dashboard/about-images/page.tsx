@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Upload, Trash2, GripVertical, Plus } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import { DashboardSkeleton } from '@/components/ui/dashboard-skeleton';
 
 interface AboutImage {
   id: number;
@@ -11,6 +13,7 @@ interface AboutImage {
 }
 
 export default function AboutImagesManagement() {
+  const { toast } = useToast();
   const [images, setImages] = useState<AboutImage[]>([]);
   const [loading, setLoading] = useState(true);
   const [isDark, setIsDark] = useState(true);
@@ -44,10 +47,14 @@ export default function AboutImagesManagement() {
 
   const deleteImage = (id: number) => {
     setImages(images.filter(img => img.id !== id));
+    toast({ title: 'Photo removed', description: 'Save changes to publish the removal.', variant: 'success', duration: 3500 });
   };
 
   const addImage = () => {
-    if (!newCaption.trim()) return;
+    if (!newCaption.trim()) {
+      toast({ title: 'Photo caption required', description: 'Enter a caption before adding the photo.', variant: 'destructive' });
+      return;
+    }
     
     const newImage: AboutImage = {
       id: Math.max(...images.map(i => i.id), 0) + 1,
@@ -57,6 +64,7 @@ export default function AboutImagesManagement() {
     };
     setImages([...images, newImage]);
     setNewCaption('');
+    toast({ title: 'Photo added', description: 'Save changes to publish the new photo.', variant: 'success', duration: 3500 });
   };
 
   const saveChanges = async () => {
@@ -67,22 +75,20 @@ export default function AboutImagesManagement() {
         body: JSON.stringify({ items: images }),
       });
       if (res.ok) {
-        alert('About images updated successfully!');
+        toast({ title: 'About photos saved', description: 'Your changes were saved successfully.', variant: 'success', duration: 3500 });
+      } else {
+        const result = await res.json().catch(() => ({}));
+        throw new Error(result.error || 'Failed to save about photos.');
       }
     } catch (error) {
       console.error('Error saving about images:', error);
-      alert('Failed to save changes');
+      toast({ title: 'Unable to save about photos', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
     }
   };
 
   if (loading) {
     return (
-      <div className={`min-h-screen flex items-center justify-center ${isDark ? 'bg-[#0a0612]' : 'bg-white'}`}>
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-amber-500 mx-auto mb-4"></div>
-          <p className={isDark ? 'text-white' : 'text-black'}>Loading...</p>
-        </div>
-      </div>
+      <DashboardSkeleton message="Loading about photos" cards={3} rows={2} className="mx-auto max-w-5xl p-5" />
     );
   }
 

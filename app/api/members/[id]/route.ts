@@ -55,7 +55,8 @@ export async function GET(
         id: activity.id,
         name: activity.name,
         date: activity.date,
-        status: memberAttendance?.status === 'Present' ? 'Present' : 'Absent'
+        status: memberAttendance?.status ?? 'Not recorded',
+        recordedAt: memberAttendance?.takenAt ?? null,
       }
     })
 

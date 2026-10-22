@@ -89,7 +89,7 @@ export default function DashboardFooter() {
         <nav aria-label="Main navigation" className="flex items-stretch justify-around">
           {mobileItems.map((item) => {
             const Icon =
-              item.url === "/dashboard"
+              item.url === "/dashboard" || item.url === "/dashboard/member"
                 ? Home
                 : item.url === "/dashboard/activities"
                   ? CalendarDays
@@ -111,13 +111,16 @@ export default function DashboardFooter() {
               >
                 <Icon
                   aria-hidden="true"
-                  className={cn("h-7 w-7", item.url === "/dashboard" && "fill-current")}
+                  className={cn(
+                    "h-7 w-7",
+                    (item.url === "/dashboard" || item.url === "/dashboard/member") && "fill-current",
+                  )}
                 />
                 <span>
                   {item.url === "/dashboard"
                     ? "Home"
                     : item.url === "/dashboard/member"
-                      ? "Profile"
+                      ? "Home"
                       : item.url === "/dashboard/activities"
                         ? "Events"
                         : item.url === "/dashboard/contributions"

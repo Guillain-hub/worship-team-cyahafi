@@ -15,6 +15,7 @@ export default function DashboardHeader() {
     pathname.startsWith("/dashboard/activities/") && pathname.endsWith("/attendance")
   const isContributionsPage = pathname === "/dashboard/contributions"
   const isContributionDetailPage = /^\/dashboard\/contributions\/[^/]+$/.test(pathname)
+  const isMemberNotificationsPage = pathname === "/dashboard/member/notifications"
   const currentPage = isContributionsPage
     ? "Contributions"
     : pathname === "/dashboard"
@@ -30,6 +31,8 @@ export default function DashboardHeader() {
     <>
       <AdminNotifications />
       {pathname !== "/dashboard" &&
+        pathname !== "/dashboard/member" &&
+        !isMemberNotificationsPage &&
         pathname !== "/dashboard/members" &&
       pathname !== "/dashboard/activities" &&
       !isActivityAttendancePage &&
