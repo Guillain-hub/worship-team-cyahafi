@@ -18,6 +18,7 @@ export async function GET(req: Request) {
     role: member.role?.name ?? 'Member', // Fallback to Member if no role assigned
     idNumber: member.idNumber || null,
     birthDate: member.birthDate ? member.birthDate.toISOString() : null,
+    profileImageUrl: member.profileImageUrl,
     createdAt: member.createdAt,
   }
 

@@ -26,6 +26,7 @@ export async function GET(req: Request) {
       phone: m.phone,
       idNumber: m.idNumber,
       birthDate: m.birthDate,
+      profileImageUrl: m.profileImageUrl,
       memberType: m.memberType, // Student, Employed, etc.
       // Returns full object to prevent frontend crashes
       role: m.role ? { id: m.role.id, name: m.role.name } : { id: '', name: 'Member' },

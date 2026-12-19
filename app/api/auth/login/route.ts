@@ -45,6 +45,7 @@ export async function POST(req: Request) {
       fullName: member.fullName,
       email: member.email,
       phone: member.phone,
+      profileImageUrl: member.profileImageUrl,
       role: roleName,
       createdAt: member.createdAt,
     }

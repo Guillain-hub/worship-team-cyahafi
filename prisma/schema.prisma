@@ -22,8 +22,9 @@ model Member {
   passwordHash String?
 
   // --- Profile Enhancements (Saved in Member table) ---
-  idNumber   String?   @unique
-  birthDate  DateTime?
+  idNumber        String?   @unique
+  birthDate       DateTime?
+  profileImageUrl String?
   // Use String for SQLite compatibility (STUDENT, EMPLOYED, SELF_EMPLOYED)
   memberType String    @default("STUDENT")
   isActive   Boolean   @default(true) // Add this for Soft Delete

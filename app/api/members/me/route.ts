@@ -48,6 +48,7 @@ export async function PUT(req: Request) {
       fullName: updated.fullName,
       email: updated.email,
       phone: updated.phone,
+      profileImageUrl: updated.profileImageUrl,
       role: updated.role ? updated.role.name : null,
       createdAt: updated.createdAt,
     }

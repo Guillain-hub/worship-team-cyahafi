@@ -40,6 +40,7 @@ export async function GET(
       phone: member.phone,
       idNumber: member.idNumber,
       birthDate: member.birthDate,
+      profileImageUrl: member.profileImageUrl,
       memberType: member.memberType,
       isActive: member.isActive,
       role: member.role 
