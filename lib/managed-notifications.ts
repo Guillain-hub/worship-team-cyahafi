@@ -129,7 +129,11 @@ export async function sendAutomatedNotification(
   const settings = await prisma.notificationAutomationSettings.upsert({
     where: { id: "default" },
     create: {},
-    update: {},
+    update: {
+      activityEnabled: true,
+      contributionEventEnabled: true,
+      contributionRecordedEnabled: true,
+    },
   })
   const config = {
     activity_created: {

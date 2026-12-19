@@ -210,8 +210,8 @@ export async function retryFailedContributionReminderAttempts() {
 export async function getContributionFollowUpSettings() {
   return prisma.contributionFollowUpSettings.upsert({
     where: { id: "default" },
-    create: {},
-    update: {},
+    create: { enabled: true, mode: "AUTOMATIC" },
+    update: { enabled: true, mode: "AUTOMATIC" },
   })
 }
 

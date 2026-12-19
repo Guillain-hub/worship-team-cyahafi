@@ -105,7 +105,7 @@ model ContributionEvent {
 
 model ContributionFollowUpSettings {
   id                        String   @id @default("default")
-  enabled                   Boolean  @default(false)
+  enabled                   Boolean  @default(true)
   newMonthDay               Int      @default(1)
   newMonthTime              String   @default("09:00")
   followUpDay               Int      @default(10)
@@ -115,7 +115,7 @@ model ContributionFollowUpSettings {
   finalReminderTime         String   @default("09:00")
   includeCurrentMonth       Boolean  @default(true)
   includePreviousUnpaid     Boolean  @default(true)
-  mode                      String   @default("REVIEW")
+  mode                      String   @default("AUTOMATIC")
   title                     String   @default("Contribution reminder")
   message                   String   @default("Hello {{member_name}}, this is a friendly reminder about your choir contribution for {{unpaid_months}}.")
   timeZone                  String   @default("Africa/Kigali")
