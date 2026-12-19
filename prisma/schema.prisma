@@ -3,8 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
   shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
 }
 
@@ -36,7 +36,12 @@ model Member {
   attendance                 Attendance[]
   contributions              Contribution[]
   expenses                   Expense[]
-  assignedContributionEvents ContributionEvent[] @relation("ContributionEventLeader")
+  assignedContributionEvents ContributionEvent[]    @relation("ContributionEventLeader")
+  notificationComments       NotificationComment[]
+  notificationReactions      NotificationReaction[]
+  inboxNotifications         InboxNotification[]
+  fcmDeviceTokens            FcmDeviceToken[]
+  contributionReminderAttempts ContributionReminderAttempt[]
 }
 
 model Activity {
@@ -86,14 +91,68 @@ model ContributionEvent {
   amountSpent      Float    @default(0)
   expenseReason    String?
   type             String   @default("MONTHLY") // e.g., MONTHLY or WEDDING
+  monthlyAmount    Float    @default(0)
   locked           Boolean  @default(false)
   createdAt        DateTime @default(now())
 
   contributions  Contribution[]
+  reminderAttempts ContributionReminderAttempt[]
   assignedLeader Member?        @relation("ContributionEventLeader", fields: [assignedLeaderId], references: [id], onDelete: SetNull)
   Expense        Expense[]
 
   @@index([assignedLeaderId])
+}
+
+model ContributionFollowUpSettings {
+  id                        String   @id @default("default")
+  enabled                   Boolean  @default(false)
+  newMonthDay               Int      @default(1)
+  newMonthTime              String   @default("09:00")
+  followUpDay               Int      @default(10)
+  followUpTime              String   @default("09:00")
+  finalReminderEnabled      Boolean  @default(false)
+  finalReminderDay          Int      @default(20)
+  finalReminderTime         String   @default("09:00")
+  includeCurrentMonth       Boolean  @default(true)
+  includePreviousUnpaid     Boolean  @default(true)
+  mode                      String   @default("REVIEW")
+  title                     String   @default("Contribution reminder")
+  message                   String   @default("Hello {{member_name}}, this is a friendly reminder about your choir contribution for {{unpaid_months}}.")
+  timeZone                  String   @default("Africa/Kigali")
+  updatedAt                 DateTime @updatedAt
+}
+
+model ContributionReminderAttempt {
+  id            String           @id @default(uuid())
+  memberId      String
+  eventId       String?
+  scheduleKey   String           @unique
+  monthKeys     String
+  stage         String
+  title         String
+  message       String
+  status        String           @default("PENDING")
+  retryCount    Int              @default(0)
+  channel       String           @default("IN_APP")
+  error         String?
+  sentAt        DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  member Member            @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  event  ContributionEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([memberId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ContributionReminderAudit {
+  id            String   @id @default(uuid())
+  actorMemberId String?
+  action        String
+  details       String
+  createdAt     DateTime @default(now())
 }
 
 model Expense {
@@ -106,4 +165,83 @@ model Expense {
   event    ContributionEvent @relation(fields: [eventId], references: [id])
   Member   Member?           @relation(fields: [memberId], references: [id])
   memberId String?
+}
+
+model NotificationComment {
+  id              String   @id @default(uuid())
+  targetType      String
+  targetId        String
+  memberId        String
+  parentCommentId String?
+  content         String
+  createdAt       DateTime @default(now())
+
+  member  Member                @relation(fields: [memberId], references: [id])
+  parent  NotificationComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies NotificationComment[] @relation("CommentReplies")
+
+  @@index([targetType, targetId, createdAt])
+  @@index([parentCommentId, createdAt])
+}
+
+model NotificationReaction {
+  id         String   @id @default(uuid())
+  targetType String
+  targetId   String
+  memberId   String
+  emoji      String
+  createdAt  DateTime @default(now())
+
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([targetType, targetId, memberId, emoji])
+  @@index([targetType, targetId])
+}
+
+model NotificationAutomationSettings {
+  id                              String   @id @default("default")
+  attendanceThreshold             Int      @default(50)
+  attendanceTitle                 String   @default("Attendance reminder")
+  attendanceMessage               String   @default("Hi {{name}}, your attendance is {{percentage}}%. We missed you at recent activities.")
+  activityEnabled                 Boolean  @default(true)
+  activityTitle                   String   @default("New activity")
+  activityMessage                 String   @default("{{activity}} is scheduled for {{date}}{{time}}.")
+  contributionEventEnabled        Boolean  @default(true)
+  contributionEventTitle          String   @default("New contribution event")
+  contributionEventMessage        String   @default("{{event}} is now open for contributions.")
+  contributionRecordedEnabled     Boolean  @default(true)
+  contributionRecordedTitle       String   @default("Contribution recorded")
+  contributionRecordedMessage        String   @default("Your contribution for {{event}} has been recorded. Thank you.")
+  updatedAt                       DateTime @updatedAt
+}
+
+model InboxNotification {
+  id         String   @id @default(uuid())
+  memberId   String
+  category   String   @default("system")
+  title      String
+  message    String
+  trigger    String?
+  referenceId String?
+  dedupeKey  String?
+  createdAt  DateTime @default(now())
+  readAt     DateTime?
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, dedupeKey])
+  @@index([memberId, createdAt])
+  @@index([memberId, readAt])
+}
+
+model FcmDeviceToken {
+  id        String   @id @default(uuid())
+  memberId  String
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId])
 }

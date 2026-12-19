@@ -23,6 +23,8 @@ import { DashboardSkeleton } from "@/components/ui/dashboard-skeleton"
 import {
   buildMemberNotifications,
   readViewedMemberNotificationIds,
+  type NotificationComment,
+  type NotificationReactionNotice,
 } from "@/lib/member-notifications"
 
 type Activity = {
@@ -98,10 +100,13 @@ export default function MemberPage() {
   const [activities, setActivities] = useState<Activity[]>([])
   const [contributions, setContributions] = useState<ContributionRecord[]>([])
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
+  const [notificationComments, setNotificationComments] = useState<NotificationComment[]>([])
+  const [notificationReactionNotices, setNotificationReactionNotices] = useState<NotificationReactionNotice[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [viewedNotificationIds, setViewedNotificationIds] = useState<string[]>([])
   const [notificationStateReady, setNotificationStateReady] = useState(false)
+  const [inboxUnreadCount, setInboxUnreadCount] = useState(0)
   const [showAllContributions, setShowAllContributions] = useState(false)
   const [showAllRecentActivities, setShowAllRecentActivities] = useState(false)
 
@@ -156,9 +161,30 @@ export default function MemberPage() {
           recordedAt: memberAttendance.get(activity.id)?.recordedAt,
         }),
       )
+      const baseNotifications = buildMemberNotifications({
+        activities: normalizedActivities,
+        contributions: contributionsData.contributions || [],
+        announcements: announcementsData.announcements || [],
+      })
+      const query = new URLSearchParams()
+      for (const notification of baseNotifications) {
+        const target = notification.interactionTarget
+        if (target) query.append(target.type, target.id)
+      }
+      const interactionsResponse = query.size
+        ? await fetch(`/api/member-notifications/interactions?${query}`, { cache: "no-store" })
+        : null
+      const interactionsData = interactionsResponse
+        ? await interactionsResponse.json()
+        : { comments: [] }
+      if (interactionsResponse && !interactionsResponse.ok) {
+        throw new Error(interactionsData.error || "Unable to load comment notifications.")
+      }
       setActivities(normalizedActivities)
       setAnnouncements(announcementsData.announcements || [])
       setContributions(contributionsData.contributions || [])
+      setNotificationComments(interactionsData.comments || [])
+      setNotificationReactionNotices(interactionsData.reactionNotices || [])
     } catch (error) {
       console.error("Unable to load member dashboard data.", error)
       if (showLoading) {
@@ -213,12 +239,41 @@ export default function MemberPage() {
     }
   }, [user, loading, loadError])
 
+  useEffect(() => {
+    if (!user) return
+    const loadInboxCount = async () => {
+      try {
+        const response = await fetch("/api/notifications", { cache: "no-store" })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || "Unable to load notification count.")
+        setInboxUnreadCount(
+          (result.notifications || []).filter((notification: { readAt?: string | null }) => !notification.readAt).length,
+        )
+      } catch (error) {
+        console.error("Unable to load saved notification count.", error)
+      }
+    }
+    void loadInboxCount()
+    const sync = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail?.memberId === user.id) void loadInboxCount()
+    }
+    window.addEventListener("member-notification-read-change", sync)
+    return () => window.removeEventListener("member-notification-read-change", sync)
+  }, [user])
+
   const notifications = useMemo(
-    () => buildMemberNotifications({ activities, contributions, announcements }),
-    [activities, contributions, announcements],
+    () => buildMemberNotifications({
+      activities,
+      contributions,
+      announcements,
+      comments: notificationComments,
+      reactionNotices: notificationReactionNotices,
+      currentMemberId: user?.id,
+    }),
+    [activities, contributions, announcements, notificationComments, notificationReactionNotices, user?.id],
   )
   const unreadCount = notificationStateReady
-    ? notifications.filter((notification) => !viewedNotificationIds.includes(notification.id)).length
+    ? notifications.filter((notification) => !viewedNotificationIds.includes(notification.id)).length + inboxUnreadCount
     : 0
 
   const rwf = (amount: number) =>

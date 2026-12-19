@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthPayload } from '@/lib/auth'
+import { sendAutomatedNotification } from '@/lib/managed-notifications'
 
 export async function GET(req: Request) {
   try {
@@ -125,5 +126,22 @@ export async function POST(req: Request) {
       createdAt: true,
     },
   })
-  return NextResponse.json({ activity: created }, { status: 201 })
+  let notification: Awaited<ReturnType<typeof sendAutomatedNotification>> | null = null
+  let notificationWarning: string | undefined
+  try {
+    notification = await sendAutomatedNotification(
+      "activity_created",
+      {
+        activity: created.name,
+        date: created.date.toLocaleDateString(),
+        time: created.time ? ` at ${created.time}` : "",
+      },
+      `activity-created:${created.id}`,
+      created.id,
+    )
+  } catch (error) {
+    console.error("ACTIVITY_CREATED_NOTIFICATION_ERROR", error)
+    notificationWarning = "The activity was created, but its notification could not be saved."
+  }
+  return NextResponse.json({ activity: created, notification, notificationWarning }, { status: 201 })
 }

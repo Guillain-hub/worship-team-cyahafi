@@ -5,7 +5,6 @@ import Link from "next/link"
 import {
   Activity,
   ArrowRight,
-  Bell,
   CalendarDays,
   CheckCircle2,
   Eye,
@@ -23,6 +22,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import DashboardNotificationBell from "@/components/dashboard-notification-bell"
 
 type DashboardActivity = {
   id: string
@@ -43,7 +43,7 @@ type DashboardAnnouncement = {
 }
 
 type DashboardOverviewProps = {
-  user: { fullName?: string | null } | null
+  user: { id?: string; fullName?: string | null } | null
   roleName?: string | null
   members: unknown[]
   activities: DashboardActivity[]
@@ -165,14 +165,7 @@ export default function DashboardOverview({
               Hi, {user?.fullName?.trim().split(/\s+/)[0] || "there"} <span aria-hidden="true">👋</span>
             </h1>
           </div>
-          <a
-            href="#announcements"
-            aria-label="Go to announcements"
-            className="relative grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white text-[#16241C] shadow-sm transition hover:bg-[#E4F1E8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F7D4F]"
-          >
-            <Bell aria-hidden="true" className="h-5 w-5" />
-            <span aria-hidden="true" className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#1FA86A]" />
-          </a>
+          {user?.id && <DashboardNotificationBell memberId={user.id} />}
         </header>
 
         <div className="flex flex-col gap-0">

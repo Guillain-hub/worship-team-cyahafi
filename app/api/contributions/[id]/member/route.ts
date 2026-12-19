@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { canEditContributionEvent } from '@/lib/contribution-access'
+import { sendAutomatedNotification } from '@/lib/managed-notifications'
 
 async function resolveParams(context: any) {
   const params = context?.params
@@ -47,7 +48,23 @@ export async function PUT(req: Request, context: any) {
       })
     }
 
-    return NextResponse.json({ contribution: result })
+    let notification: Awaited<ReturnType<typeof sendAutomatedNotification>> | null = null
+    let notificationWarning: string | undefined
+    if (!existing) {
+      try {
+        notification = await sendAutomatedNotification(
+          "contribution_recorded",
+          { event: ev.name },
+          `contribution-recorded:${result.id}`,
+          id,
+          [memberId],
+        )
+      } catch (notificationError) {
+        console.error("CONTRIBUTION_RECORDED_NOTIFICATION_ERROR", notificationError)
+        notificationWarning = "The contribution was saved, but its notification could not be sent."
+      }
+    }
+    return NextResponse.json({ contribution: result, notification, notificationWarning })
   } catch (err: any) {
     console.error('PUT /api/contributions/[id]/member error:', err)
     return NextResponse.json({ error: String(err?.message || err) }, { status: 500 })

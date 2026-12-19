@@ -1,4 +1,10 @@
 {
   "buildCommand": "pnpm prisma generate && pnpm run build",
-  "installCommand": "pnpm install --prod=false"
+  "installCommand": "pnpm install --prod=false",
+  "crons": [
+    {
+      "path": "/api/cron/contribution-followups",
+      "schedule": "* * * * *"
+    }
+  ]
 }

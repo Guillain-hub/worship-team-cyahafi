@@ -14,13 +14,22 @@ export default function RoleGuard() {
     if (!user) return
     
     const role = typeof user?.role === 'object' ? user.role?.name : user?.role
+    const isMemberDashboardPath =
+      pathname === '/dashboard/member' || pathname?.startsWith('/dashboard/member/')
+    const isMemberNotificationsPage = pathname === '/dashboard/member/notifications'
+    const isNotificationManagementPage = pathname?.startsWith('/dashboard/notification-management')
+    const isContributionNotificationsPage = pathname?.startsWith('/dashboard/contribution-notifications')
 
     if (role === 'Admin' || role === 'Leader') {
-      if (pathname?.startsWith('/dashboard/member')) {
+      if ((isNotificationManagementPage || isContributionNotificationsPage) && role !== 'Admin') {
+        router.replace('/dashboard')
+        return
+      }
+      if (isMemberDashboardPath && !isMemberNotificationsPage) {
         router.replace('/dashboard')
       }
     } else {
-      const isAllowedPath = pathname?.startsWith('/dashboard/member') || pathname?.startsWith('/dashboard/settings')
+      const isAllowedPath = isMemberDashboardPath || pathname?.startsWith('/dashboard/settings')
       const isDashboardPath = pathname?.startsWith('/dashboard')
 
       if (isDashboardPath && !isAllowedPath) {

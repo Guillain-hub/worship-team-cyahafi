@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getContributionActor } from '@/lib/contribution-access'
+import { sendAutomatedNotification } from '@/lib/managed-notifications'
 
 export async function GET(req: Request) {
   try {
@@ -83,7 +84,20 @@ export async function POST(req: Request) {
       }
     })
 
-    return NextResponse.json({ event: ev })
+    let notification: Awaited<ReturnType<typeof sendAutomatedNotification>> | null = null
+    let notificationWarning: string | undefined
+    try {
+      notification = await sendAutomatedNotification(
+        "contribution_event_created",
+        { event: ev.name },
+        `contribution-event-created:${ev.id}`,
+        ev.id,
+      )
+    } catch (notificationError) {
+      console.error("CONTRIBUTION_EVENT_CREATED_NOTIFICATION_ERROR", notificationError)
+      notificationWarning = "The event was created, but its notification could not be saved."
+    }
+    return NextResponse.json({ event: ev, notification, notificationWarning })
   } catch (error: any) {
     console.error('POST /api/contributions error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })

@@ -1,6 +1,9 @@
 export type MemberNotification = {
   id: string
-  category: "event" | "attendance" | "contribution" | "announcement"
+  category: "event" | "contribution" | "system" | "announcement"
+  interactionTarget?: { type: "activity" | "contribution"; id: string }
+  trigger?: string | null
+  referenceId?: string | null
   title: string
   message: string
   date: string
@@ -35,6 +38,29 @@ type NotificationAnnouncement = {
   createdAt?: string
 }
 
+export type NotificationComment = {
+  id: string
+  memberId: string
+  memberName: string
+  targetType: "activity" | "contribution"
+  targetId: string
+  parentCommentId?: string | null
+  targetName: string
+  content: string
+  createdAt: string
+}
+
+export type NotificationReactionNotice = {
+  id: string
+  memberId: string
+  memberName: string
+  recipientMemberId: string
+  emoji: string
+  targetName: string
+  commentContent: string
+  createdAt: string
+}
+
 function isValidDate(value?: string | null) {
   return Boolean(value && !Number.isNaN(new Date(value).getTime()))
 }
@@ -59,10 +85,16 @@ export function buildMemberNotifications({
   activities,
   contributions,
   announcements,
+  comments = [],
+  reactionNotices = [],
+  currentMemberId,
 }: {
   activities: NotificationActivity[]
   contributions: NotificationContribution[]
   announcements: NotificationAnnouncement[]
+  comments?: NotificationComment[]
+  reactionNotices?: NotificationReactionNotice[]
+  currentMemberId?: string
 }): MemberNotification[] {
   const notifications: MemberNotification[] = [
     ...activities
@@ -76,6 +108,7 @@ export function buildMemberNotifications({
       .map((activity) => ({
         id: `event-${activity.id}`,
         category: "event" as const,
+        interactionTarget: { type: "activity" as const, id: activity.id },
         title: "New activity",
         message: `${activity.name} · ${new Date(activity.date).toLocaleDateString()}${activity.time ? ` · ${activity.time}` : ""}${activity.location ? ` · ${activity.location}` : ""}`,
         date: activity.createdAt || activity.date,
@@ -95,7 +128,7 @@ export function buildMemberNotifications({
           status === "present" ? "present" : status === "excused" ? "excused" : "missed"
         return {
           id: `attendance-${activity.id}-${attendanceStatus}-${activity.recordedAt}`,
-          category: "attendance" as const,
+          category: "system" as const,
           title:
             attendanceStatus === "present"
               ? "Attendance recorded"
@@ -121,6 +154,7 @@ export function buildMemberNotifications({
         return {
           id: `contribution-event-${contribution.id}`,
           category: "contribution" as const,
+          interactionTarget: { type: "contribution" as const, id: contribution.id },
           title: "New contribution event",
           message: `${contribution.name} · ${isPaid ? "Paid" : "Pending"}`,
           date: contribution.eventCreatedAt || contribution.date,
@@ -148,7 +182,7 @@ export function buildMemberNotifications({
           : contribution.date
         return {
           id: `contribution-${contribution.id}-${isPaid ? `paid-${date}` : "pending"}`,
-          category: "contribution" as const,
+          category: isPaid ? ("system" as const) : ("contribution" as const),
           title: isPaid ? "Contribution received" : "Contribution pending",
           message: `${contribution.name} · ${isPaid ? "Paid" : "Pending"}`,
           date,
@@ -166,6 +200,29 @@ export function buildMemberNotifications({
         title: "Admin announcement",
         message: `${announcement.author ? `${announcement.author}: ` : ""}${announcement.content}`,
         date: announcement.time || announcement.createdAt || new Date(0).toISOString(),
+      })),
+    ...comments
+      .filter((comment) => comment.memberId !== currentMemberId && isRecent(comment.createdAt))
+      .map((comment) => ({
+        id: `comment-${comment.id}`,
+        category: "system" as const,
+        title: "New comment",
+        message: `${comment.memberName} commented on ${comment.targetName}: ${comment.content}`,
+        date: comment.createdAt,
+      })),
+    ...reactionNotices
+      .filter(
+        (reaction) =>
+          reaction.recipientMemberId === currentMemberId &&
+          reaction.memberId !== currentMemberId &&
+          isRecent(reaction.createdAt),
+      )
+      .map((reaction) => ({
+        id: `reaction-${reaction.id}`,
+        category: "system" as const,
+        title: "New reaction",
+        message: `${reaction.memberName} ${reaction.emoji === "❤️" ? "loved" : "liked"} your comment on ${reaction.targetName}: ${reaction.commentContent}`,
+        date: reaction.createdAt,
       })),
   ]
 
