@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { getAuthPayload } from '@/lib/auth'
+import { getAuthPayload, hasAnyRole } from '@/lib/auth'
 
 type ContributionEventAssignment = {
   assignedLeaderId: string | null
@@ -22,6 +22,6 @@ export async function canEditContributionEvent(
 ) {
   const actor = await getContributionActor(req)
   if (!actor) return false
-  if (actor.role?.name === 'Admin') return true
-  return actor.role?.name === 'Leader' && event.assignedLeaderId === actor.id
+  if (hasAnyRole(actor.role, ['Admin'])) return true
+  return hasAnyRole(actor.role, ['Leader']) && event.assignedLeaderId === actor.id
 }

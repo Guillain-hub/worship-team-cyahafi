@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { hasAnyRole } from '@/lib/auth'
 import { getContributionActor } from '@/lib/contribution-access'
 import { sendAutomatedNotification } from '@/lib/managed-notifications'
 
@@ -7,6 +8,9 @@ export async function GET(req: Request) {
   try {
     const actor = await getContributionActor(req)
     if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!hasAnyRole(actor.role, ['Admin', 'Leader'])) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     const events = await prisma.contributionEvent.findMany({
       orderBy: { date: 'desc' },
@@ -51,7 +55,7 @@ export async function POST(req: Request) {
   try {
     const actor = await getContributionActor(req)
     if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (actor.role?.name !== 'Admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!hasAnyRole(actor.role, ['Admin'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const body = await req.json()
     const { name, date, type, assignedLeaderId } = body
@@ -65,7 +69,7 @@ export async function POST(req: Request) {
         where: { id: assignedLeaderId },
         include: { role: true },
       })
-      if (!leader?.isActive || leader.role?.name !== 'Leader') {
+      if (!leader?.isActive || !hasAnyRole(leader.role, ['Leader'])) {
         return NextResponse.json({ error: 'Select an active leader' }, { status: 400 })
       }
     }

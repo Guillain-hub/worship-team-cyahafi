@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { hasAnyRole } from '@/lib/auth'
 import { getContributionActor } from '@/lib/contribution-access'
 
 async function resolveParams(context: any) {
@@ -11,7 +12,7 @@ export async function PATCH(req: Request, context: any) {
   try {
     const actor = await getContributionActor(req)
     if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (actor.role?.name !== 'Admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!hasAnyRole(actor.role, ['Admin'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const resolved = await resolveParams(context)
     const id = resolved?.id

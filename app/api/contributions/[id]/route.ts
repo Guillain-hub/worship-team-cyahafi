@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { hasAnyRole } from '@/lib/auth'
 import { canEditContributionEvent, getContributionActor } from '@/lib/contribution-access'
 import { sendAutomatedNotification } from '@/lib/managed-notifications'
 
@@ -7,6 +8,9 @@ export async function GET(req: Request, context: any) {
   try {
     const actor = await getContributionActor(req)
     if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!hasAnyRole(actor.role, ['Admin', 'Leader'])) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     const params = await context.params
     const id = params?.id
@@ -128,7 +132,7 @@ export async function PATCH(req: Request, context: any) {
   try {
     const actor = await getContributionActor(req)
     if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (actor.role?.name !== 'Admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!hasAnyRole(actor.role, ['Admin'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const params = await context.params
     const id = params?.id
@@ -146,7 +150,7 @@ export async function PATCH(req: Request, context: any) {
         where: { id: assignedLeaderId },
         include: { role: true },
       })
-      if (!leader?.isActive || leader.role?.name !== 'Leader') {
+      if (!leader?.isActive || !hasAnyRole(leader.role, ['Leader'])) {
         return NextResponse.json({ error: 'Select an active leader' }, { status: 400 })
       }
     }
@@ -178,7 +182,7 @@ export async function DELETE(req: Request, context: any) {
   try {
     const actor = await getContributionActor(req)
     if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (actor.role?.name !== 'Admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!hasAnyRole(actor.role, ['Admin'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const params = await context.params
     const id = params?.id

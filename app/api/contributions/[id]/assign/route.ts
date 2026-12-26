@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { hasAnyRole } from '@/lib/auth'
 import { getContributionActor } from '@/lib/contribution-access'
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id?: string }> }) {
@@ -8,7 +9,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id?: str
 
   const actor = await getContributionActor(req)
   if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (actor.role?.name !== 'Admin') {
+  if (!hasAnyRole(actor.role, ['Admin'])) {
     return NextResponse.json({ error: 'Forbidden: only Admin can assign leaders' }, { status: 403 })
   }
 
@@ -24,7 +25,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id?: str
         where: { id: assignedLeaderId },
         include: { role: true },
       })
-      if (!leader?.isActive || leader.role?.name !== 'Leader') {
+      if (!leader?.isActive || !hasAnyRole(leader.role, ['Leader'])) {
         return NextResponse.json({ error: 'Select an active leader' }, { status: 400 })
       }
     }

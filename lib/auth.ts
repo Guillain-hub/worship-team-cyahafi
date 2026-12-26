@@ -39,3 +39,22 @@ export function getAuthPayload(req: Request | NextRequest) {
     return null
   }
 }
+
+export function normalizeRole(value: unknown): string | null {
+  const roleName =
+    typeof value === 'string'
+      ? value
+      : value !== null && typeof value === 'object' && 'name' in value
+        ? (value as { name?: unknown }).name
+        : null
+
+  if (typeof roleName !== 'string') return null
+  const normalizedRole = roleName.trim().toLowerCase()
+  return normalizedRole || null
+}
+
+export function hasAnyRole(role: unknown, allowedRoles: readonly string[]): boolean {
+  const normalizedRole = normalizeRole(role)
+  return normalizedRole !== null &&
+    allowedRoles.some((allowedRole) => normalizeRole(allowedRole) === normalizedRole)
+}
